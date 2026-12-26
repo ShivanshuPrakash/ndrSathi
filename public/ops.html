@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NDR Saathi — Ops Console</title>
+  <style>
+    :root { --bg:#0b1116; --panel:#121b22; --card:#17222b; --line:#24333f; --text:#e6edf3; --muted:#8b9bb0; --accent:#00a884; --warn:#f59e0b; --danger:#ef4444; --info:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    .hidden { display:none !important; }
+    .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
+    .login-box { width:100%; max-width:360px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:28px; }
+    .login-box h1 { margin:0 0 6px; font-size:22px; }
+    .login-box p { margin:0 0 18px; color:var(--muted); font-size:13px; }
+    input, select, button, textarea { font-family:inherit; }
+    .field { margin-bottom:12px; }
+    .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+    .field input, .field select, .field textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:13px; }
+    button { cursor:pointer; border:none; border-radius:8px; padding:8px 13px; font-size:13px; font-weight:600; }
+    .btn-primary { background:var(--accent); color:#05261e; }
+    .btn-secondary { background:var(--card); color:var(--text); border:1px solid var(--line); }
+    .btn-warn { background:#4a3306; color:#fbbf24; border:1px solid #78500b; }
+    .btn-danger { background:#471414; color:#fca5a5; border:1px solid #7f1d1d; }
+    header.topbar { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:var(--panel); border-bottom:1px solid var(--line); gap:12px; flex-wrap:wrap; }
+    .brand-title { font-weight:700; font-size:16px; display:flex; align-items:center; gap:8px; }
+    .tabs { display:flex; gap:6px; flex-wrap:wrap; }
+    .tab { background:transparent; color:var(--muted); border:1px solid transparent; padding:6px 12px; }
+    .tab.active { background:var(--card); color:var(--text); border-color:var(--line); }
+    main { padding:16px 18px; max-width:1440px; margin:0 auto; }
+    .metrics { display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:16px; }
+    .mcard { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+    .mval { font-size:24px; font-weight:700; margin:4px 0; }
+    .mlabel { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.4px; }
+    .mdef { font-size:11px; color:#6e8096; line-height:1.3; margin-top:4px; }
+    .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
+    .filters select, .filters input { background:var(--panel); border:1px solid var(--line); color:var(--text); padding:7px 10px; border-radius:8px; font-size:13px; }
+    .split { display:grid; grid-template-columns: 360px 1fr; gap:14px; min-height:540px; }
+    @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+    .list { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow-y:auto; max-height:680px; }
+    .item { padding:11px 13px; border-bottom:1px solid var(--line); cursor:pointer; }
+    .item:hover, .item.active { background:var(--card); }
+    .item-top { display:flex; justify-content:space-between; font-size:13px; font-weight:600; margin-bottom:3px; }
+    .item-sub { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; }
+    .pill { display:inline-block; font-size:10px; padding:2px 6px; border-radius:999px; font-weight:600; background:#24333f; color:#cbd5e1; }
+    .pill.attn { background:#4a3306; color:#fbbf24; }
+    .pill.saved { background:#063e34; color:#53f2c4; }
+    .pill.rto { background:#471414; color:#fca5a5; }
+    .pill.newmsg { background:#064e3b; color:#6ee7b7; border:1px solid #10b981; }
+    .pill.local { background:#1e293b; color:#93c5fd; border:1px dashed #3b82f6; }
+    .detail { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:12px; }
+    .detail-hdr { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); padding-bottom:10px; }
+    .detail-cols { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+    @media (max-width: 1100px) { .detail-cols { grid-template-columns: 1fr; } }
+    .chat-box, .tl-box { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:360px; overflow-y:auto; }
+    .msg { padding:7px 10px; border-radius:8px; margin-bottom:6px; font-size:13px; white-space:pre-wrap; }
+    .msg.customer { background:#0f3d33; margin-left:15%; }
+    .msg.bot { background:#1c2a35; margin-right:15%; }
+    .msg.operator { background:#2a3552; margin-right:15%; }
+    .tl-row { padding:6px 0; border-bottom:1px solid #1b2731; font-size:12px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--muted); font-size:11px; text-transform:uppercase; }
+    .muted { color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <form class="login-box" id="loginForm">
+      <h1>NDR Saathi Ops</h1>
+      <p>Sign in to monitor rescue conversations, intervene, and inspect TMS write-backs.</p>
+      <div class="field"><label>Username</label><input id="lu" value="admin" required /></div>
+      <div class="field"><label>Password</label><input id="lp" type="password" required /></div>
+      <button class="btn-primary" style="width:100%;" type="submit">Sign In</button>
+      <div id="loginErr" style="color:#fca5a5; font-size:12px; margin-top:10px;"></div>
+    </form>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header class="topbar">
+      <div class="brand-title">📦 NDR Saathi Ops Console <span class="pill saved" id="userBadge">admin</span></div>
+      <div class="tabs">
+        <button class="tab active" data-tab="live">Live Queue</button>
+        <button class="tab" data-tab="wrong">Wrong Reschedules</button>
+        <button class="tab" data-tab="brands">Brand Settings</button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <select id="seedReason" style="background:var(--card); color:var(--text); border:1px solid var(--line); padding:7px 10px; border-radius:8px; font-size:13px;">
+          <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+          <option value="ADDRESS_ISSUE">Address issue</option>
+          <option value="FUTURE_DELIVERY_REQUESTED">Asked for later delivery</option>
+          <option value="CUSTOMER_REFUSED">Customer refused</option>
+          <option value="COD_NOT_READY">Cash not ready</option>
+        </select>
+        <button class="btn-secondary" id="seedBtn">Add demo order</button>
+        <button class="btn-secondary" id="pollBtn">Fetch new orders</button>
+        <button class="btn-danger" id="logoutBtn">Logout</button>
+      </div>
+    </header>
+
+    <main>
+      <div class="metrics" id="metricsStrip"></div>
+
+      <section id="tabLive">
+        <div class="filters">
+          <input id="fQ" placeholder="Search AWB, NDR ID, brand…" />
+          <select id="fStatus">
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="saved_awaiting_delivery">Saved, awaiting delivery</option>
+            <option value="needs_attention">Needs attention</option>
+            <option value="closed_rto">Closed RTO</option>
+            <option value="closed">Closed (Opt-out)</option>
+          </select>
+          <select id="fReason">
+            <option value="">All reasons</option>
+            <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+            <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+            <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+            <option value="COD_NOT_READY">COD_NOT_READY</option>
+          </select>
+          <select id="fLang">
+            <option value="">All languages</option>
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="ta">Tamil</option>
+          </select>
+          <label style="font-size:13px; display:flex; align-items:center; gap:5px;">
+            <input type="checkbox" id="fAttn" /> Needs attention only
+          </label>
+          <button class="btn-secondary" id="refreshBtn">Refresh</button>
+        </div>
+
+        <div class="split">
+          <div class="list" id="convList"></div>
+          <div class="detail" id="detailPane">
+            <div class="muted">Select a conversation on the left to inspect messages, TMS timeline, and takeover controls.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tabWrong" class="hidden">
+        <h3>Wrong Reschedule Audit Log</h3>
+        <table>
+          <thead><tr><th>When</th><th>AWB</th><th>Customer Said</th><th>Agent Understood</th><th>Written to TMS</th><th>Note</th></tr></thead>
+          <tbody id="wrongBody"></tbody>
+        </table>
+      </section>
+
+      <section id="tabBrands" class="hidden">
+        <h3>Per-Brand Settings</h3>
+        <div id="brandsBox" style="display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr));"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const loginView = document.getElementById('loginView');
+    const appView = document.getElementById('appView');
+    let selectedConvId = null;
+    let detailConvId = null;
+    const seenMessageIds = new Map(); // conversation_id -> last seen message id
+    let lastRenderedMsgKey = '';
+    let lastRenderedTlKey = '';
+    let livePollTimer = null;
+
+    function formatSlotDate(dateStr, slot) {
+      if (!dateStr) return '';
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const mos = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const slotMap = { morning: '9 AM to 12 PM', afternoon: '12 PM to 5 PM', evening: '5 PM to 9 PM' };
+      return `${days[dt.getUTCDay()]}, ${d} ${mos[m - 1]}, ${slotMap[slot] || slot || ''}`;
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, {
+        ...opts,
+        headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      });
+      if (res.status === 401) {
+        appView.classList.add('hidden');
+        loginView.classList.remove('hidden');
+        throw new Error('Unauthorized');
+      }
+      return res.json();
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      document.getElementById('loginErr').textContent = '';
+      const res = await fetch('/api/ops/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: document.getElementById('lu').value, password: document.getElementById('lp').value }),
+      });
+      if (!res.ok) {
+        document.getElementById('loginErr').textContent = 'Invalid username or password.';
+        return;
+      }
+      await boot();
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/ops/logout', { method: 'POST' });
+      location.reload();
+    });
+
+    document.querySelectorAll('.tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tabLive').classList.toggle('hidden', btn.dataset.tab !== 'live');
+        document.getElementById('tabWrong').classList.toggle('hidden', btn.dataset.tab !== 'wrong');
+        document.getElementById('tabBrands').classList.toggle('hidden', btn.dataset.tab !== 'brands');
+        if (btn.dataset.tab === 'wrong') loadWrong();
+        if (btn.dataset.tab === 'brands') loadBrands();
+      });
+    });
+
+    async function loadMetrics() {
+      const m = await api('/api/ops/metrics');
+      const defs = m.definitions || {};
+      const cards = [
+        ['Contacted', m.contacted, defs.contacted],
+        ['Resolved', m.resolved, defs.resolved],
+        ['Saved (Awaiting Delivery)', m.saved_awaiting_delivery, defs.saved_awaiting_delivery],
+        ['Rescued %', m.rescued_pct + '%', defs.rescued_pct],
+        ['Needs Attention', m.needs_attention, 'No reply, unclear, abuse, or failed TMS write.'],
+        ['Median Time to Resolve', m.median_time_to_resolve_min != null ? m.median_time_to_resolve_min + ' min' : '—', defs.median_time_to_resolve_min],
+        ['Cost / Rescued', m.cost_per_rescued_inr != null ? 'Rs ' + m.cost_per_rescued_inr : '—', defs.cost_per_rescued_inr],
+      ];
+      document.getElementById('metricsStrip').innerHTML = cards.map(([l, v, d]) =>
+        `<div class="mcard"><div class="mlabel">${esc(l)}</div><div class="mval">${esc(v)}</div><div class="mdef">${esc(d)}</div></div>`
+      ).join('');
+    }
+
+    async function loadList() {
+      const params = new URLSearchParams();
+      const q = document.getElementById('fQ').value.trim();
+      const status = document.getElementById('fStatus').value;
+      const reason = document.getElementById('fReason').value;
+      const lang = document.getElementById('fLang').value;
+      const attn = document.getElementById('fAttn').checked;
+      if (q) params.set('q', q);
+      if (status) params.set('status', status);
+      if (reason) params.set('reason', reason);
+      if (lang) params.set('language', lang);
+      if (attn) params.set('needs_attention', '1');
+
+      const data = await api('/api/ops/conversations?' + params.toString());
+      const list = data.conversations || [];
+      const el = document.getElementById('convList');
+      if (!list.length) {
+        el.innerHTML = '<div style="padding:18px;" class="muted">No conversations yet. Click "+ Seed Demo NDR" or "Poll TMS Now".</div>';
+        return;
+      }
+      el.innerHTML = list.map(c => {
+        const pillCls = c.needs_attention ? 'attn' : c.status === 'saved_awaiting_delivery' ? 'saved' : c.status === 'closed_rto' ? 'rto' : '';
+        const seenId = seenMessageIds.get(c.conversation_id) || 0;
+        if (!seenMessageIds.has(c.conversation_id) && c.conversation_id !== selectedConvId) {
+          // Initialize baseline on first load only if not customer-pending
+          if (c.last_message_sender !== 'customer') {
+            seenMessageIds.set(c.conversation_id, c.last_message_id || 0);
+          }
+        }
+        const hasNewCustomerMsg = c.last_message_sender === 'customer' && (c.last_message_id || 0) > (seenMessageIds.get(c.conversation_id) || 0);
+        return `<div class="item ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
+          <div class="item-top"><span>${esc(c.awb)}</span><span style="display:flex; gap:4px;">${hasNewCustomerMsg ? '<span class="pill newmsg">new message</span>' : ''}<span class="pill ${pillCls}">${esc(c.status)}</span></span></div>
+          <div class="item-sub"><span>${esc(c.brand)}</span>·<span>${esc(c.reason_code)}</span>·<span>${esc(c.language || 'auto')}</span>${c.human_takeover ? '<span class="pill attn">TAKEOVER</span>' : ''}</div>
+        </div>`;
+      }).join('');
+      el.querySelectorAll('.item').forEach(row => row.addEventListener('click', () => loadDetail(row.dataset.id)));
+    }
+
+    function isNearBottom(el) {
+      if (!el) return true;
+      return (el.scrollHeight - el.scrollTop - el.clientHeight) < 40;
+    }
+
+    async function loadDetail(id, { isAutoRefresh = false } = {}) {
+      selectedConvId = id;
+      document.querySelectorAll('.item').forEach(el => el.classList.toggle('active', el.dataset.id === id));
+      const d = await api('/api/ops/conversations/' + encodeURIComponent(id));
+      const c = d.conversation;
+      const s = d.shipment || {};
+      const msgs = d.messages || [];
+      const tl = d.timeline || [];
+
+      const latestMsgId = msgs.length ? msgs[msgs.length - 1].id : 0;
+      seenMessageIds.set(id, Math.max(seenMessageIds.get(id) || 0, latestMsgId));
+
+      const msgKey = `${id}:${msgs.length}:${latestMsgId}`;
+      const tlKey = `${id}:${tl.length}:${tl.length ? tl[tl.length - 1].id : 0}`;
+      const pane = document.getElementById('detailPane');
+
+      // Incremental update when the same conversation is already open (preserves half-typed reply & scroll position!)
+      if (isAutoRefresh && detailConvId === id && document.getElementById('chatBox')) {
+        const chatBox = document.getElementById('chatBox');
+        const tlBox = document.getElementById('tlBox');
+        const hdrMeta = document.getElementById('detailMeta');
+        if (hdrMeta) {
+          hdrMeta.textContent = `NDR: ${c.ndr_id} · ${c.reason_code} · Lang: ${c.language || 'auto'} · TMS: ${s.tms_status || 'NDR'}${s.next_attempt ? ' · Next: ' + formatSlotDate(s.next_attempt.date, s.next_attempt.slot) : ''}`;
+        }
+        if (msgKey !== lastRenderedMsgKey) {
+          const stick = isNearBottom(chatBox);
+          chatBox.innerHTML = msgs.map(m =>
+            `<div class="msg ${esc(m.sender)}"><strong>${esc(m.sender)}:</strong> ${esc(m.text)}</div>`
+          ).join('');
+          if (stick) chatBox.scrollTop = chatBox.scrollHeight;
+          lastRenderedMsgKey = msgKey;
+        }
+        if (tlKey !== lastRenderedTlKey) {
+          const stickTl = isNearBottom(tlBox);
+          tlBox.innerHTML = tl.map(t =>
+            `<div class="tl-row">
+              <div><strong>${esc(t.event_type)}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">not sent to courier</span>'}</div>
+              <div class="muted">${esc(t.detail)} · ${esc(new Date(t.created_at).toLocaleString())}</div>
+            </div>`
+          ).join('');
+          if (stickTl) tlBox.scrollTop = tlBox.scrollHeight;
+          lastRenderedTlKey = tlKey;
+        }
+        return;
+      }
+
+      detailConvId = id;
+      lastRenderedMsgKey = msgKey;
+      lastRenderedTlKey = tlKey;
+      const localBadges = [];
+      if (c.backup_preferences && c.backup_preferences.length) {
+        localBadges.push(`<span class="pill local">Backup slots: ${c.backup_preferences.length} (not sent to courier)</span>`);
+      }
+      if (c.location) {
+        localBadges.push(`<span class="pill local">GPS: ${c.location.lat.toFixed(4)}, ${c.location.lng.toFixed(4)} (not sent to courier)</span>`);
+      }
+      if (c.prepaid_priority) {
+        localBadges.push(`<span class="pill local">Prepaid priority (not sent to courier)</span>`);
+      }
+      if (c.voice_call_simulated) {
+        localBadges.push(`<span class="pill local">Voice call simulated (not sent to courier)</span>`);
+      }
+
+      pane.innerHTML = `
+        <div class="detail-hdr">
+          <div>
+            <div style="font-size:16px; font-weight:700;">${esc(c.awb)} · ${esc(c.brand)}</div>
+            <div id="detailMeta" class="muted" style="font-size:12px;">NDR: ${esc(c.ndr_id)} · ${esc(c.reason_code)} · Lang: ${esc(c.language || 'auto')} · TMS: ${esc(s.tms_status || 'NDR')}${s.next_attempt ? ' · Next: ' + esc(formatSlotDate(s.next_attempt.date, s.next_attempt.slot)) : ''}</div>
+            <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="pill" style="text-decoration:none; color:#53f2c4;" href="${esc(d.chat_url)}" target="_blank">Open Customer Chat ↗</a>
+              ${localBadges.join('')}
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${c.human_takeover
+              ? `<button class="btn-primary" id="relBtn">Return to bot</button>`
+              : `<button class="btn-warn" id="takeBtn">Take over chat</button>`}
+            <button class="btn-secondary" id="remBtn">Send follow-up</button>
+            <button class="btn-secondary" id="ddBtn">Morning delivery reminder</button>
+            <button class="btn-secondary" id="vcBtn">Log simulated call</button>
+          </div>
+        </div>
+        <div class="detail-cols">
+          <div>
+            <div class="mlabel" style="margin-bottom:6px;">Conversation</div>
+            <div class="chat-box" id="chatBox">${msgs.map(m =>
+              `<div class="msg ${esc(m.sender)}"><strong>${esc(m.sender)}:</strong> ${esc(m.text)}</div>`
+            ).join('')}</div>
+            <form id="opReplyForm" style="display:flex; gap:6px; margin-top:8px;">
+              <input id="opReplyText" placeholder="Send operator reply…" style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text);" />
+              <button class="btn-primary" type="submit">Send</button>
+            </form>
+          </div>
+          <div>
+            <div class="mlabel" style="margin-bottom:6px;">Timeline (TMS Calls &amp; Events)</div>
+            <div class="tl-box" id="tlBox">${tl.map(t =>
+              `<div class="tl-row">
+                <div><strong>${esc(t.event_type)}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">not sent to courier</span>'}</div>
+                <div class="muted">${esc(t.detail)} · ${esc(new Date(t.created_at).toLocaleString())}</div>
+              </div>`
+            ).join('')}</div>
+            <div style="margin-top:8px;">
+              <button class="btn-danger" id="flagWrongBtn">Report wrong date/slot</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const chatBox = document.getElementById('chatBox');
+      if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
+
+      const takeBtn = document.getElementById('takeBtn');
+      if (takeBtn) takeBtn.onclick = async () => { await api(`/api/ops/conversations/${id}/takeover`, { method:'POST' }); loadDetail(id); loadList(); };
+      const relBtn = document.getElementById('relBtn');
+      if (relBtn) relBtn.onclick = async () => { await api(`/api/ops/conversations/${id}/release`, { method:'POST' }); loadDetail(id); loadList(); };
+      document.getElementById('remBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/remind`, { method:'POST' }); loadDetail(id); loadMetrics(); };
+      document.getElementById('ddBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); loadDetail(id); };
+      document.getElementById('vcBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/simulate-voice-call`, { method:'POST' }); loadDetail(id); loadMetrics(); };
+      document.getElementById('opReplyForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const text = document.getElementById('opReplyText').value.trim();
+        if (!text) return;
+        await api(`/api/ops/conversations/${id}/reply`, { method:'POST', body: JSON.stringify({ text }) });
+        loadDetail(id);
+      };
+      document.getElementById('flagWrongBtn').onclick = async () => {
+        const customer_said = prompt('What did the customer say?');
+        if (customer_said === null) return;
+        const agent_understood = prompt('What did the agent understand?') || '';
+        const written_to_tms = prompt('What was written to TMS?') || '';
+        await api(`/api/ops/conversations/${id}/flag-wrong-reschedule`, {
+          method:'POST',
+          body: JSON.stringify({ customer_said, agent_understood, written_to_tms }),
+        });
+        alert('Logged in Wrong Reschedules tab.');
+      };
+    }
+
+    async function loadWrong() {
+      const data = await api('/api/ops/wrong-reschedules');
+      const items = data.items || [];
+      document.getElementById('wrongBody').innerHTML = items.length
+        ? items.map(r => `<tr><td>${esc(new Date(r.created_at).toLocaleString())}</td><td>${esc(r.awb)}</td><td>${esc(r.customer_said)}</td><td>${esc(r.agent_understood)}</td><td>${esc(r.written_to_tms)}</td><td>${esc(r.reviewer_note)}</td></tr>`).join('')
+        : '<tr><td colspan="6" class="muted">No wrong reschedules flagged yet.</td></tr>';
+    }
+
+    async function loadBrands() {
+      const data = await api('/api/ops/brands');
+      const brands = data.brands || [];
+      document.getElementById('brandsBox').innerHTML = brands.length
+        ? brands.map(b => `<div class="mcard">
+            <div style="font-weight:700; margin-bottom:8px;">${esc(b.brand)}</div>
+            <div class="field"><label>Tone</label><input value="${esc(b.tone)}" disabled /></div>
+            <div style="font-size:12px; color:var(--muted);">Max reminders: ${b.max_reminders} · Delay: ${b.reminder_delay_minutes}m · Cut-off: ${b.change_cutoff_hour}:00 IST</div>
+            <div style="margin-top:8px; font-size:12px;">Prepaid priority (not sent to courier): <strong>${b.prepaid_priority ? 'ON' : 'OFF'}</strong></div>
+          </div>`).join('')
+        : '<div class="muted">Brand settings appear automatically after conversations are ingested.</div>';
+    }
+
+    document.getElementById('refreshBtn').onclick = () => { loadMetrics(); loadList(); };
+    document.getElementById('pollBtn').onclick = async () => {
+      const r = await api('/api/ops/poll-now', { method:'POST', body: JSON.stringify({ maxPages: 1 }) });
+      alert('Poll result: ' + JSON.stringify(r));
+      loadMetrics(); loadList();
+    };
+    document.getElementById('seedBtn').onclick = async () => {
+      const reason = document.getElementById('seedReason').value;
+      const r = await api('/api/ops/seed-demo', { method:'POST', body: JSON.stringify({ reason_code: reason }) });
+      await loadMetrics();
+      await loadList();
+      if (r.conversation) loadDetail(r.conversation.conversation_id);
+    };
+
+    ['fQ','fStatus','fReason','fLang','fAttn'].forEach(id => {
+      document.getElementById(id).addEventListener('change', loadList);
+    });
+
+    async function refreshLive() {
+      if (appView.classList.contains('hidden')) return;
+      try {
+        await loadMetrics();
+        await loadList();
+        if (selectedConvId) {
+          await loadDetail(selectedConvId, { isAutoRefresh: true });
+        }
+      } catch {}
+    }
+
+    async function boot() {
+      try {
+        const me = await api('/api/ops/me');
+        document.getElementById('userBadge').textContent = me.username;
+        loginView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        await loadMetrics();
+        await loadList();
+        if (!livePollTimer) {
+          livePollTimer = setInterval(refreshLive, 2500);
+        }
+      } catch {}
+    }
+    boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NDR Saathi — Dellivery COD Rescue Agent</title>
+  <style>
+    :root { --bg:#0b141a; --card:#111b21; --line:#222e35; --accent:#00a884; --text:#e9edef; --muted:#8696a0; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 48px 20px; }
+    .badge { display:inline-block; background:#063e34; color:#53f2c4; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+    h1 { font-size: 38px; margin: 14px 0 10px; letter-spacing:-0.5px; }
+    p.lead { color: var(--muted); font-size: 17px; line-height: 1.5; max-width: 680px; }
+    .actions { display:flex; gap:12px; margin: 28px 0 36px; flex-wrap:wrap; }
+    a.btn { display:inline-block; text-decoration:none; padding:12px 20px; border-radius:10px; font-weight:600; font-size:15px; }
+    .btn-primary { background:var(--accent); color:#05261e; }
+    .btn-secondary { background:var(--card); color:var(--text); border:1px solid var(--line); }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
+    .card h3 { margin:0 0 8px; font-size:16px; color:#d1d7db; }
+    .card p { margin:0; color:var(--muted); font-size:14px; line-height:1.45; }
+    .footer { margin-top:40px; color:var(--muted); font-size:13px; border-top:1px solid var(--line); padding-top:18px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">Dellivery Pilot · NDR Rescue Prototype</span>
+    <h1>NDR Saathi</h1>
+    <p class="lead">
+      AI-assisted Cash-on-Delivery NDR rescue agent with a WhatsApp-style customer web chat,
+      reliable idempotent TMS client, PII masking, multilingual support (English, Hindi, Hinglish, Tamil),
+      and a live operations console.
+    </p>
+    <div class="actions">
+      <a class="btn btn-primary" href="/ops">Open Ops Console</a>
+      <a class="btn btn-secondary" href="/health">API Health Check</a>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>Reliable TMS Client</h3>
+        <p>Shared 30 req/min rate limiter prioritizing writes over polling, exponential backoff on 5xx/timeouts, persisted Idempotency-Keys, and lost-write reconciliation.</p>
+      </div>
+      <div class="card">
+        <h3>4 Languages &amp; Script Aware</h3>
+        <p>English, Hindi (Devanagari), Hinglish, and Tamil. Switches dynamically on the first reply when preferred_language is empty.</p>
+      </div>
+      <div class="card">
+        <h3>Safety &amp; PII Masking</h3>
+        <p>Phone numbers, names, and addresses are masked before any LLM call or log. Discounts, refunds, and free delivery promises are strictly blocked.</p>
+      </div>
+      <div class="card">
+        <h3>Confirmation-Gated Writes</h3>
+        <p>Plain code validates IST dates (today to +3 days, no Sundays) and TMS pincodes. Writes only after customer confirms yes — except STOP, which opts out immediately.</p>
+      </div>
+    </div>
+    <div class="footer">
+      Fields without TMS API support (GPS pin, backup time slots, prepaid priority, delivery-day reminder) are stored locally and clearly labeled <strong>"not sent to courier"</strong>.
+    </div>
+  </div>
+</body>
+</html>

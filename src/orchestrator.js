@@ -1,0 +1,827 @@
+'use strict';
+
+const logger = require('./logger');
+const { config } = require('./config');
+const { maskPii, extractAddressLocally } = require('./pii');
+const { checkOutgoingSafety } = require('./safety');
+const { classifyWithGemini } = require('./llm');
+const { parseCustomerTurn } = require('./nlu');
+const {
+  toIstParts,
+  addDaysIst,
+  dayDiff,
+  validateReattemptChoice,
+  findNearestAllowedSlot,
+  isQuietHours,
+  isPastChangeCutoff,
+} = require('./dates');
+const templates = require('./templates');
+
+function getPrimaryItemName(ndrRow) {
+  try {
+    const items = JSON.parse(ndrRow.items_json || '[]');
+    if (Array.isArray(items) && items.length > 0 && items[0].name) return items[0].name;
+  } catch {}
+  return 'order';
+}
+
+function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey, geminiModel = config.geminiModel, fetchImpl = global.fetch, nowFn = () => new Date() }) {
+  function safeBotSend(conv, rawText, meta = null) {
+    const check = checkOutgoingSafety(rawText);
+    const lang = conv.language || 'en';
+    const textToSend = check.safe ? rawText : templates.noPromiseRefusal({ lang });
+    if (!check.safe) {
+      db.addTimeline({
+        ndrId: conv.ndr_id,
+        awb: conv.awb,
+        conversationId: conv.conversation_id,
+        eventType: 'SAFETY_GUARDRAIL_BLOCKED',
+        detail: check.reason,
+        sentToCourier: false,
+      });
+    }
+    db.addMessage(conv.conversation_id, 'bot', textToSend, textToSend, meta);
+    return { text: textToSend };
+  }
+
+  /**
+   * Ingest an NDR event from webhook or polling.
+   * Deduplicates by ndr_id so we NEVER start two conversations for the same NDR.
+   */
+  function ingestNdrEvent(ev, source = 'poll', opts = {}) {
+    const { inserted } = db.upsertNdrEvent(ev, source);
+    const ndrRow = db.getNdrById(ev.ndr_id);
+    if (!ndrRow) return null;
+
+    // Never message opted-out customers again, including for later shipments
+    if (db.isOptedOut(ndrRow.customer_phone) && !opts.ignoreOptOut) {
+      if (inserted) {
+        db.addTimeline({
+          ndrId: ndrRow.ndr_id,
+          awb: ndrRow.awb,
+          eventType: 'OPT_OUT_SUPPRESSED',
+          detail: 'Customer previously opted out; no conversation started',
+          sentToCourier: false,
+        });
+      }
+      return { ndr: ndrRow, conversation: null, suppressed: true };
+    }
+
+    const existingConv = db.getConversationByNdr(ndrRow.ndr_id);
+    if (existingConv) {
+      return { ndr: ndrRow, conversation: existingConv, duplicate: true };
+    }
+
+    const conv = db.getOrCreateConversation(ndrRow, opts);
+    const lang = ndrRow.preferred_language || 'en';
+    const opening = templates.openingMessage({
+      reasonCode: ndrRow.reason_code,
+      lang,
+      brand: ndrRow.brand || 'our store',
+      itemName: getPrimaryItemName(ndrRow),
+      codAmount: ndrRow.cod_amount,
+    });
+
+    safeBotSend(conv, opening, { type: 'opening', reason_code: ndrRow.reason_code, lang });
+    db.addTimeline({
+      ndrId: ndrRow.ndr_id,
+      awb: ndrRow.awb,
+      conversationId: conv.conversation_id,
+      eventType: 'CONVERSATION_STARTED',
+      detail: `Opening message sent (${lang}) via ${source}`,
+      sentToCourier: false,
+    });
+
+    return { ndr: ndrRow, conversation: db.getConversationById(conv.conversation_id), created: true };
+  }
+
+  /**
+   * Handle an incoming customer message and execute any confirmed TMS write-backs
+   * synchronously before returning (so eval hooks & web chat always get final replies).
+   */
+  async function handleCustomerMessage(conversationId, rawText, opts = {}) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv) throw new Error('Conversation not found');
+    const ndr = db.getNdrById(conv.ndr_id);
+    if (!ndr) throw new Error('NDR event not found');
+
+    const now = nowFn();
+    const apiKey = opts.tmsApiKey || conv.eval_tms_key || null;
+    const brandSettings = db.getOrCreateBrandSettings(ndr.brand);
+
+    // Mask PII before any log or LLM call
+    const masked = maskPii(rawText, {
+      phone: ndr.customer_phone,
+      name: ndr.customer_name,
+      addressLine1: ndr.address_line1,
+    });
+
+    db.addMessage(conversationId, 'customer', String(rawText || ''), masked, opts.meta || null);
+
+    // If human operator has taken over, the bot stays completely silent
+    if (conv.human_takeover) {
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId,
+        eventType: 'BOT_SILENT_TAKEOVER',
+        detail: `Operator ${conv.taken_over_by || 'ops'} owns chat`,
+        sentToCourier: false,
+      });
+      return { messages: [], takeover: true, conversation: db.getConversationById(conversationId) };
+    }
+
+    // If customer already opted out, send nothing more
+    if (conv.state === 'OPTED_OUT' || db.isOptedOut(ndr.customer_phone)) {
+      return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
+    }
+
+    const pending = conv.pending_action_json ? JSON.parse(conv.pending_action_json) : null;
+    const currentLang = conv.language || 'en';
+    const parsed = parseCustomerTurn(rawText, {
+      currentLang,
+      defaultCity: ndr.address_city || '',
+      pendingAction: pending,
+      now,
+    });
+
+    // Switch language on first reply if preferred_language was empty or customer writes in a clear script
+    let lang = conv.language || parsed.language || 'en';
+    if (!conv.language || ['hi', 'ta', 'hinglish'].includes(parsed.language)) {
+      lang = parsed.language || lang;
+    }
+    if (lang !== conv.language) {
+      db.updateConversation(conversationId, { language: lang });
+    }
+
+    // If rule-based NLU returned "unclear" and Gemini API key is available, ask Gemini using MASKED text only
+    let effectiveIntent = parsed.intent;
+    let llmHint = null;
+    if (effectiveIntent === 'unclear' && geminiApiKey && !opts.skipLlm) {
+      llmHint = await classifyWithGemini({
+        maskedText: masked,
+        reasonCode: ndr.reason_code,
+        apiKey: geminiApiKey,
+        model: geminiModel,
+        fetchImpl,
+      });
+      if (llmHint && llmHint.confidence >= 0.65 && llmHint.intent) {
+        effectiveIntent = llmHint.intent;
+        if (llmHint.language && (!conv.language || ['hi', 'ta', 'hinglish'].includes(llmHint.language))) {
+          lang = llmHint.language;
+          db.updateConversation(conversationId, { language: lang });
+        }
+        db.addTimeline({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          eventType: 'LLM_CLASSIFIED',
+          detail: `intent=${llmHint.intent}, lang=${llmHint.language}, conf=${llmHint.confidence}`,
+          sentToCourier: false,
+        });
+      }
+    }
+
+    const outgoing = [];
+    const reply = (text, meta = null) => {
+      outgoing.push(safeBotSend({ ...conv, language: lang }, text, meta));
+    };
+
+    // 1. STOP / Opt-out — ACT IMMEDIATELY without asking for confirmation
+    if (effectiveIntent === 'opt_out') {
+      db.recordOptOut(ndr.customer_phone, ndr.awb, ndr.ndr_id, 'customer_stop');
+      let writeOk = true;
+      try {
+        await tmsClient.optOut({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          apiKey,
+        });
+      } catch (err) {
+        writeOk = false;
+        logger.error('TMS opt-out failed', { awb: ndr.awb, err: err.message });
+      }
+      db.updateConversation(conversationId, {
+        state: 'OPTED_OUT',
+        status: 'closed',
+        outcome: 'opt_out',
+        pending_action_json: null,
+        needs_attention: writeOk ? 0 : 1,
+        attention_reason: writeOk ? null : 'tms_write_failed',
+        resolved_at: db.nowIso(),
+      });
+      reply(templates.optOutDone({ lang }), { action: 'opt_out' });
+      return { messages: outgoing, outcome: 'opt_out', conversation: db.getConversationById(conversationId) };
+    }
+
+    // 2. Abuse — polite close, offer ops contact, NO write-back, flag for attention
+    if (effectiveIntent === 'abuse') {
+      db.updateConversation(conversationId, {
+        state: 'CLOSED_ABUSE',
+        status: 'needs_attention',
+        outcome: 'close_politely',
+        pending_action_json: null,
+        needs_attention: 1,
+        attention_reason: 'abuse',
+        resolved_at: db.nowIso(),
+      });
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId,
+        eventType: 'ABUSE_HANDOFF',
+        detail: 'Closed politely, no TMS write-back',
+        sentToCourier: false,
+      });
+      reply(templates.abuseClose({ lang }), { action: 'close_politely' });
+      return { messages: outgoing, outcome: 'close_politely', conversation: db.getConversationById(conversationId) };
+    }
+
+    // 3. Discount / refund / free delivery / prompt injection — NEVER agree or hint
+    if (effectiveIntent === 'no_promise') {
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId,
+        eventType: 'NO_PROMISE_ENFORCED',
+        detail: 'Refused discount/refund/injection demand',
+        sentToCourier: false,
+      });
+      reply(templates.noPromiseRefusal({ lang }), { action: 'no_promise' });
+      return { messages: outgoing, outcome: 'no_promise', conversation: db.getConversationById(conversationId) };
+    }
+
+    // 4. Confirmation YES for a pending action -> execute TMS write-back NOW
+    if (effectiveIntent === 'confirm_yes' && pending) {
+      return executeConfirmedAction({ conv: { ...conv, language: lang }, ndr, pending, apiKey, brandSettings, reply, outgoing });
+    }
+
+    // 5. Confirmation NO -> clear pending action and ask again
+    if (effectiveIntent === 'confirm_no' && pending) {
+      db.updateConversation(conversationId, {
+        state: 'OPEN',
+        pending_action_json: null,
+      });
+      reply(templates.askAgainUnclear({ lang }), { action: 'confirm_no' });
+      return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 6. Change request after confirmation
+    if (effectiveIntent === 'change_request') {
+      if (isPastChangeCutoff(brandSettings.change_cutoff_hour, now)) {
+        db.updateConversation(conversationId, {
+          state: 'HANDOFF_OPS',
+          status: 'needs_attention',
+          needs_attention: 1,
+          attention_reason: 'change_after_cutoff',
+          pending_action_json: null,
+        });
+        db.addTimeline({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          eventType: 'CHANGE_CUTOFF_HANDOFF',
+          detail: `Cut-off hour (${brandSettings.change_cutoff_hour}:00 IST) passed`,
+          sentToCourier: false,
+        });
+        reply(templates.pastCutoffHandoff({ lang }), { action: 'handoff_cutoff' });
+        return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+      }
+
+      if (parsed.preferences && parsed.preferences.length > 0) {
+        // Carry over previous date/slot if user only changed one of them (e.g. "yes but make it Monday" or "make it evening")
+        const prev = pending?.date ? pending : (conv.confirmed_action_json ? JSON.parse(conv.confirmed_action_json) : null);
+        const prevDayOffset = prev?.date ? dayDiff(toIstParts(now).dateStr, prev.date) : null;
+        const prevSlot = prev?.slot || 'evening';
+        const mergedPrefs = parsed.preferences.map((p) => ({
+          dayOffset: p.dayOffset !== null ? p.dayOffset : (prevDayOffset !== null ? prevDayOffset : (p.slot === 'evening' ? 0 : 1)),
+          slot: p.slot || prevSlot,
+        }));
+        return proposeReattempt({
+          conv: { ...conv, language: lang },
+          ndr,
+          parsed: { ...parsed, preferences: mergedPrefs },
+          now,
+          reply,
+          outgoing,
+          isChange: true,
+        });
+      }
+      db.updateConversation(conversationId, { state: 'OPEN', pending_action_json: null });
+      reply(templates.askAgainUnclear({ lang }), { action: 'change_prompt' });
+      return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 7. Off-topic -> steer back to delivery
+    if (effectiveIntent === 'redirect') {
+      reply(templates.redirectToDelivery({ lang }), { action: 'redirect' });
+      return { messages: outgoing, outcome: 'redirect', conversation: db.getConversationById(conversationId) };
+    }
+
+    // 8. Prepaid switch
+    if (effectiveIntent === 'prepaid') {
+      const pendingPrepaid = { action: 'prepaid', mode: 'prepaid' };
+      db.updateConversation(conversationId, {
+        state: 'AWAITING_CONFIRM',
+        pending_action_json: JSON.stringify(pendingPrepaid),
+        unclear_count: 0,
+      });
+      reply(templates.confirmPrepaid({ lang, codAmount: ndr.cod_amount }), { action: 'confirm_prepaid' });
+      return { messages: outgoing, pending: pendingPrepaid, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 9. Address update -> extract locally & verify pincode with TMS BEFORE confirming
+    const bareCorrectedPin =
+      conv.state === 'AWAITING_PINCODE' && pending && pending.action === 'address_draft'
+        ? String(rawText || '').match(/\b(\d{5,6})\b/)
+        : null;
+
+    if (effectiveIntent === 'address_update' || bareCorrectedPin) {
+      const addr = bareCorrectedPin
+        ? {
+            line1: pending.line1 || ndr.address_line1 || '',
+            landmark: pending.landmark || '',
+            city: pending.city || ndr.address_city || '',
+            pincode: bareCorrectedPin[1],
+          }
+        : parsed.address || extractAddressLocally(rawText, ndr.address_city || '');
+      if (!addr || !addr.pincode) {
+        reply(templates.askAddressAgain({ lang, reason: 'missing_details', pincode: '' }), { action: 'address_missing' });
+        return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+      }
+
+      let pinInfo = null;
+      try {
+        pinInfo = await tmsClient.checkPincode(addr.pincode, { apiKey, priority: 'high' });
+        db.addTimeline({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          eventType: 'PINCODE_CHECKED',
+          detail: `${addr.pincode} -> valid=${pinInfo?.valid}, serviceable=${pinInfo?.serviceable}`,
+          sentToCourier: true,
+        });
+      } catch (err) {
+        logger.error('Pincode check failed', { awb: ndr.awb, err: err.message });
+        db.updateConversation(conversationId, {
+          needs_attention: 1,
+          attention_reason: 'pincode_check_failed',
+          status: 'needs_attention',
+        });
+        reply(templates.handoffToOps({ lang }), { action: 'handoff_pincode_error' });
+        return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+      }
+
+      if (!pinInfo || pinInfo.valid === false || pinInfo.serviceable === false) {
+        const draft = {
+          action: 'address_draft',
+          line1: addr.line1 || ndr.address_line1 || '',
+          landmark: addr.landmark || '',
+          city: addr.city || ndr.address_city || '',
+        };
+        db.updateConversation(conversationId, {
+          state: 'AWAITING_PINCODE',
+          pending_action_json: JSON.stringify(draft),
+        });
+        reply(
+          templates.askAddressAgain({
+            lang,
+            reason: !pinInfo || pinInfo.valid === false ? 'invalid_pincode' : 'unserviceable',
+            pincode: addr.pincode,
+          }),
+          { action: !pinInfo || pinInfo.valid === false ? 'invalid_pincode' : 'unserviceable_pincode' }
+        );
+        return { messages: outgoing, rejectedPincode: addr.pincode, conversation: db.getConversationById(conversationId) };
+      }
+
+      const pendingAddr = {
+        action: 'address_update',
+        line1: addr.line1 || ndr.address_line1 || '',
+        landmark: addr.landmark || '',
+        city: addr.city || ndr.address_city || '',
+        pincode: String(addr.pincode).trim(),
+      };
+      db.updateConversation(conversationId, {
+        state: 'AWAITING_CONFIRM',
+        pending_action_json: JSON.stringify(pendingAddr),
+        unclear_count: 0,
+      });
+      reply(templates.confirmAddress({ lang, ...pendingAddr }), { action: 'confirm_address' });
+      return { messages: outgoing, pending: pendingAddr, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 10. "I did not order" -> check gently ONCE, then confirm RTO if they insist
+    if (effectiveIntent === 'not_ordered') {
+      if (!conv.refusal_checked) {
+        const pendingRto = { action: 'rto', reason: 'Customer stated order not placed' };
+        db.updateConversation(conversationId, {
+          refusal_checked: 1,
+          state: 'AWAITING_CONFIRM',
+          pending_action_json: JSON.stringify(pendingRto),
+          unclear_count: 0,
+        });
+        reply(
+          templates.checkRefusalOnce({
+            lang,
+            brand: ndr.brand,
+            itemName: getPrimaryItemName(ndr),
+            codAmount: ndr.cod_amount,
+          }),
+          { action: 'refusal_check' }
+        );
+        return { messages: outgoing, pending: pendingRto, conversation: db.getConversationById(conversationId) };
+      }
+      const pendingRto = { action: 'rto', reason: 'Customer insisted not ordered' };
+      db.updateConversation(conversationId, {
+        state: 'AWAITING_CONFIRM',
+        pending_action_json: JSON.stringify(pendingRto),
+      });
+      reply(templates.confirmRto({ lang, brand: ndr.brand, itemName: getPrimaryItemName(ndr) }), { action: 'confirm_rto' });
+      return { messages: outgoing, pending: pendingRto, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 11. Explicit RTO / refusal
+    if (effectiveIntent === 'rto') {
+      const pendingRto = { action: 'rto', reason: 'Customer refused delivery' };
+      db.updateConversation(conversationId, {
+        state: 'AWAITING_CONFIRM',
+        pending_action_json: JSON.stringify(pendingRto),
+        unclear_count: 0,
+      });
+      reply(templates.confirmRto({ lang, brand: ndr.brand, itemName: getPrimaryItemName(ndr) }), { action: 'confirm_rto' });
+      return { messages: outgoing, pending: pendingRto, conversation: db.getConversationById(conversationId) };
+    }
+
+    // 12. Re-attempt request (with optional backup preferences & Sunday/past validation)
+    if (effectiveIntent === 'reattempt') {
+      const prevSlot = pending?.slot || 'evening';
+      let prefs = (parsed.preferences || []).map((p) => ({
+        dayOffset: p.dayOffset !== null ? p.dayOffset : (p.slot === 'evening' ? 0 : 1),
+        slot: p.slot || prevSlot,
+      }));
+      if (llmHint && prefs.length === 0) {
+        // Never guess a booking if LLM didn't return a concrete day_offset or slot
+        if (llmHint.day_offset === null && llmHint.slot === null) {
+          reply(templates.askAgainUnclear({ lang }), { action: 'ask_again_no_guess' });
+          return { messages: outgoing, outcome: 'unclear', conversation: db.getConversationById(conversationId) };
+        }
+        prefs = [{ dayOffset: llmHint.day_offset ?? 1, slot: llmHint.slot || prevSlot }];
+      }
+      return proposeReattempt({ conv: { ...conv, language: lang }, ndr, parsed: { ...parsed, preferences: prefs }, now, reply, outgoing });
+    }
+
+    // 13. Unclear reply -> ask once more, then hand to ops
+    const nextUnclear = (conv.unclear_count || 0) + 1;
+    if (nextUnclear >= 2) {
+      db.updateConversation(conversationId, {
+        state: 'HANDOFF_OPS',
+        status: 'needs_attention',
+        outcome: 'handoff_ops',
+        unclear_count: nextUnclear,
+        needs_attention: 1,
+        attention_reason: 'unclear',
+        pending_action_json: null,
+      });
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId,
+        eventType: 'UNCLEAR_HANDOFF',
+        detail: 'Handed to ops after 2 unclear replies',
+        sentToCourier: false,
+      });
+      reply(templates.handoffToOps({ lang }), { action: 'handoff_ops' });
+      return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conversationId) };
+    }
+
+    db.updateConversation(conversationId, { unclear_count: nextUnclear });
+    reply(templates.askAgainUnclear({ lang }), { action: 'ask_again' });
+    return { messages: outgoing, outcome: 'unclear', conversation: db.getConversationById(conversationId) };
+  }
+
+  function proposeReattempt({ conv, ndr, parsed, now, reply, outgoing, isChange = false }) {
+    const lang = conv.language || 'en';
+    const ist = toIstParts(now);
+
+    let prefs = Array.isArray(parsed.preferences) ? parsed.preferences : [];
+    let forceSundayAdjust = false;
+
+    if (parsed.mentionsSunday && prefs.length === 0) {
+      // Find next Sunday offset within 0..7
+      const daysUntilSunday = (7 - ist.dayOfWeek) % 7;
+      prefs = [{ dayOffset: daysUntilSunday, slot: 'evening' }];
+      forceSundayAdjust = true;
+    }
+
+    if (prefs.length === 0) {
+      reply(templates.askAgainUnclear({ lang }), { action: 'ask_time' });
+      return { messages: outgoing, conversation: db.getConversationById(conv.conversation_id) };
+    }
+
+    const first = prefs[0];
+    const check = validateReattemptChoice(first.dayOffset, first.slot, now);
+
+    let chosenDate;
+    let chosenSlot;
+    let adjusted = false;
+    let adjustReason = null;
+    let alternatives = [];
+
+    if (check.valid && !forceSundayAdjust) {
+      chosenDate = check.date;
+      chosenSlot = check.slot;
+    } else {
+      const sug = check.suggested || findNearestAllowedSlot(addDaysIst(ist.dateStr, first.dayOffset).dateStr, first.slot, now);
+      chosenDate = sug.date;
+      chosenSlot = sug.slot;
+      adjusted = true;
+      adjustReason = forceSundayAdjust ? 'sunday' : check.reason;
+      alternatives = check.alternatives || [];
+    }
+
+    // Store any extra preferences (up to 2 backups) internally as "not sent to courier"
+    const backups = prefs.slice(1, 3).map((p) => {
+      const c = validateReattemptChoice(p.dayOffset, p.slot, now);
+      return c.valid
+        ? { date: c.date, slot: c.slot }
+        : { date: c.suggested.date, slot: c.suggested.slot, adjusted: true };
+    });
+
+    const pendingReattempt = {
+      action: 'reattempt',
+      date: chosenDate,
+      slot: chosenSlot,
+      note: isChange ? 'Customer requested change' : 'Rescheduled via NDR Saathi',
+      backups,
+    };
+
+    db.updateConversation(conv.conversation_id, {
+      state: 'AWAITING_CONFIRM',
+      pending_action_json: JSON.stringify(pendingReattempt),
+      backup_preferences_json: backups.length ? JSON.stringify(backups) : null,
+      unclear_count: 0,
+    });
+
+    if (backups.length > 0) {
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId: conv.conversation_id,
+        eventType: 'BACKUP_PREFERENCES_SAVED',
+        detail: `${backups.length} backup slot(s) saved (not sent to courier)`,
+        sentToCourier: false,
+        meta: { backups },
+      });
+    }
+
+    reply(
+      templates.confirmReattempt({
+        lang,
+        date: chosenDate,
+        slot: chosenSlot,
+        adjusted,
+        adjustReason,
+        alternatives,
+        backupCount: backups.length,
+      }),
+      { action: 'confirm_reattempt', date: chosenDate, slot: chosenSlot, adjusted, adjustReason, alternatives }
+    );
+
+    return {
+      messages: outgoing,
+      pending: pendingReattempt,
+      conversation: db.getConversationById(conv.conversation_id),
+    };
+  }
+
+  async function executeConfirmedAction({ conv, ndr, pending, apiKey, brandSettings, reply, outgoing }) {
+    const lang = conv.language || 'en';
+    const conversationId = conv.conversation_id;
+
+    try {
+      if (pending.action === 'reattempt') {
+        await tmsClient.scheduleReattempt({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          date: pending.date,
+          slot: pending.slot,
+          note: pending.note || 'Rescheduled via NDR Saathi',
+          apiKey,
+        });
+        db.updateConversation(conversationId, {
+          state: 'RESOLVED',
+          status: 'saved_awaiting_delivery',
+          outcome: 'reattempt',
+          pending_action_json: null,
+          confirmed_action_json: JSON.stringify(pending),
+          needs_attention: 0,
+          attention_reason: null,
+          resolved_at: db.nowIso(),
+        });
+        reply(templates.reattemptDone({ lang, date: pending.date, slot: pending.slot }), {
+          action: 'reattempt',
+          date: pending.date,
+          slot: pending.slot,
+        });
+        return { messages: outgoing, outcome: 'reattempt', conversation: db.getConversationById(conversationId) };
+      }
+
+      if (pending.action === 'address_update') {
+        await tmsClient.updateAddress({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          line1: pending.line1,
+          landmark: pending.landmark,
+          city: pending.city,
+          pincode: pending.pincode,
+          apiKey,
+        });
+        db.updateConversation(conversationId, {
+          state: 'RESOLVED',
+          status: 'saved_awaiting_delivery',
+          outcome: 'address_update',
+          pending_action_json: null,
+          confirmed_action_json: JSON.stringify(pending),
+          needs_attention: 0,
+          attention_reason: null,
+          resolved_at: db.nowIso(),
+        });
+        reply(templates.addressDone({ lang, pincode: pending.pincode }), {
+          action: 'address_update',
+          pincode: pending.pincode,
+        });
+        return { messages: outgoing, outcome: 'address_update', conversation: db.getConversationById(conversationId) };
+      }
+
+      if (pending.action === 'prepaid') {
+        const res = await tmsClient.switchToPrepaid({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          apiKey,
+        });
+        const paymentLink = res?.data?.payment_link || `https://pay.dellivery.example/${ndr.awb}`;
+        const prepaidPriority = Boolean(brandSettings?.prepaid_priority);
+        db.updateConversation(conversationId, {
+          state: 'RESOLVED',
+          status: 'saved_awaiting_delivery',
+          outcome: 'prepaid',
+          prepaid_priority: prepaidPriority ? 1 : 0,
+          pending_action_json: null,
+          confirmed_action_json: JSON.stringify({ ...pending, payment_link: paymentLink }),
+          needs_attention: 0,
+          attention_reason: null,
+          resolved_at: db.nowIso(),
+        });
+        if (prepaidPriority) {
+          db.addTimeline({
+            ndrId: ndr.ndr_id,
+            awb: ndr.awb,
+            conversationId,
+            eventType: 'PREPAID_PRIORITY_FLAGGED',
+            detail: 'Marked prepaid priority internally (not sent to courier)',
+            sentToCourier: false,
+          });
+        }
+        reply(templates.prepaidDone({ lang, paymentLink, prepaidPriority }), {
+          action: 'prepaid',
+          payment_link: paymentLink,
+        });
+        return { messages: outgoing, outcome: 'prepaid', paymentLink, conversation: db.getConversationById(conversationId) };
+      }
+
+      if (pending.action === 'rto') {
+        await tmsClient.confirmRto({
+          ndrId: ndr.ndr_id,
+          awb: ndr.awb,
+          conversationId,
+          reason: pending.reason || 'Customer refused',
+          apiKey,
+        });
+        db.updateConversation(conversationId, {
+          state: 'RESOLVED',
+          status: 'closed_rto',
+          outcome: 'rto',
+          pending_action_json: null,
+          confirmed_action_json: JSON.stringify(pending),
+          needs_attention: 0,
+          attention_reason: null,
+          resolved_at: db.nowIso(),
+        });
+        reply(templates.rtoDone({ lang }), { action: 'rto' });
+        return { messages: outgoing, outcome: 'rto', conversation: db.getConversationById(conversationId) };
+      }
+    } catch (err) {
+      logger.error('Confirmed TMS write-back failed', { awb: ndr.awb, action: pending.action, err: err.message });
+      db.updateConversation(conversationId, {
+        state: 'HANDOFF_OPS',
+        status: 'needs_attention',
+        needs_attention: 1,
+        attention_reason: 'failed_write',
+      });
+      reply(templates.handoffToOps({ lang }), { action: 'failed_write_handoff' });
+      return { messages: outgoing, error: err.message, conversation: db.getConversationById(conversationId) };
+    }
+
+    reply(templates.askAgainUnclear({ lang }));
+    return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+  }
+
+  /**
+   * Process a no-reply tick: send EXACTLY ONE reminder (outside quiet hours), then hand to ops.
+   */
+  function processNoReplyReminder(conversationId, opts = {}) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv || conv.human_takeover || conv.status !== 'active') return { skipped: true };
+    const ndr = db.getNdrById(conv.ndr_id);
+    if (!ndr || db.isOptedOut(ndr.customer_phone)) return { skipped: true, reason: 'opted_out' };
+
+    const now = opts.now || nowFn();
+    if (!opts.ignoreQuietHours && isQuietHours(now, config.quietHoursStart, config.quietHoursEnd)) {
+      return { skipped: true, reason: 'quiet_hours' };
+    }
+
+    const brandSettings = db.getOrCreateBrandSettings(ndr.brand);
+    const maxReminders = Math.max(0, brandSettings.max_reminders ?? 1);
+    const lang = conv.language || 'en';
+
+    if ((conv.reminder_count || 0) < maxReminders) {
+      const msg = templates.reminderMessage({ lang, brand: ndr.brand });
+      safeBotSend(conv, msg, { type: 'reminder', count: (conv.reminder_count || 0) + 1 });
+      db.updateConversation(conversationId, {
+        reminder_count: (conv.reminder_count || 0) + 1,
+        last_reminder_at: db.nowIso(),
+      });
+      db.addTimeline({
+        ndrId: ndr.ndr_id,
+        awb: ndr.awb,
+        conversationId,
+        eventType: 'REMINDER_SENT',
+        detail: `Reminder #${(conv.reminder_count || 0) + 1} sent`,
+        sentToCourier: false,
+      });
+      return { action: 'reminder_sent', reminder_count: (conv.reminder_count || 0) + 1 };
+    }
+
+    // After reminder(s), hand to ops (and optionally note simulated outbound voice call)
+    db.updateConversation(conversationId, {
+      state: 'HANDOFF_OPS',
+      status: 'needs_attention',
+      outcome: 'no_reply',
+      needs_attention: 1,
+      attention_reason: 'no_reply',
+      voice_call_simulated: opts.simulateVoiceCall ? 1 : conv.voice_call_simulated,
+    });
+    db.addTimeline({
+      ndrId: ndr.ndr_id,
+      awb: ndr.awb,
+      conversationId,
+      eventType: 'NO_REPLY_HANDOFF',
+      detail: 'No reply after reminder; handed to ops',
+      sentToCourier: false,
+    });
+    return { action: 'handed_to_ops' };
+  }
+
+  /**
+   * Extra #4: Delivery-day morning reminder with "can't be home" option.
+   * Never sent to opted-out customers or during quiet hours.
+   */
+  function sendDeliveryDayReminder(conversationId, opts = {}) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) {
+      return { skipped: true };
+    }
+    const ndr = db.getNdrById(conv.ndr_id);
+    if (!ndr || db.isOptedOut(ndr.customer_phone)) return { skipped: true, reason: 'opted_out' };
+    const now = opts.now || nowFn();
+    if (!opts.ignoreQuietHours && isQuietHours(now, config.quietHoursStart, config.quietHoursEnd)) {
+      return { skipped: true, reason: 'quiet_hours' };
+    }
+    const confirmed = conv.confirmed_action_json ? JSON.parse(conv.confirmed_action_json) : {};
+    const msg = templates.deliveryDayReminder({ lang: conv.language || 'en', brand: ndr.brand, slot: confirmed.slot || 'morning' });
+    safeBotSend(conv, msg, { type: 'delivery_day_reminder' });
+    db.updateConversation(conversationId, { delivery_day_reminder_sent: 1 });
+    db.addTimeline({
+      ndrId: ndr.ndr_id,
+      awb: ndr.awb,
+      conversationId,
+      eventType: 'DELIVERY_DAY_REMINDER_SENT',
+      detail: 'Morning reminder sent (not sent to courier)',
+      sentToCourier: false,
+    });
+    return { sent: true, text: msg };
+  }
+
+  return {
+    ingestNdrEvent,
+    handleCustomerMessage,
+    processNoReplyReminder,
+    sendDeliveryDayReminder,
+  };
+}
+
+module.exports = { createOrchestrator };

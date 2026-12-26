@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: ndr-saathi
+    runtime: node
+    plan: free
+    buildCommand: echo "No external build deps required"
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: TMS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPS_USERNAME
+        value: admin
+      - key: OPS_PASSWORD
+        sync: false
+      - key: OPS_SESSION_SECRET
+        generateValue: true
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: ENABLE_BACKGROUND_POLLING
+        value: "false"

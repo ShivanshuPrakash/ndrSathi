@@ -1,0 +1,16 @@
+{
+  "name": "ndr-saathi",
+  "version": "1.0.0",
+  "description": "AI-powered COD NDR rescue agent for Dellivery TMS with WhatsApp-style chat, reliable TMS client, PII masking, and Ops Console.",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.js",
+    "eval": "node scripts/eval_harness.js"
+  },
+  "license": "MIT"
+}

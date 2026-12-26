@@ -1,0 +1,10 @@
+.env
+.env.local
+data/*.db
+data/*.db-*
+node_modules/
+*.log
+.DS_Store
+
+pilot_pack/
+*.zip

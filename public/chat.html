@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NDR Saathi — Delivery Chat</title>
+  <style>
+    :root { --bg:#0b141a; --header:#202c33; --panel:#111b21; --in:#202c33; --out:#005c4b; --text:#e9edef; --muted:#8696a0; --accent:#00a884; --line:#2a3942; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#090e11; color:var(--text); display:flex; justify-content:center; height:100dvh; }
+    .phone { width:100%; max-width:480px; height:100dvh; display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line); border-right:1px solid var(--line); }
+    header { background:var(--header); padding:12px 14px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); }
+    .avatar { width:38px; height:38px; border-radius:50%; background:var(--accent); color:#05261e; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    .hdr-info { flex:1; min-width:0; }
+    .hdr-title { font-weight:600; font-size:15px; }
+    .hdr-sub { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .status-pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#063e34; color:#53f2c4; }
+    .messages { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; background:radial-gradient(circle at 20% 20%, #101c24, #0b141a); }
+    .bubble { max-width:85%; padding:9px 12px; border-radius:10px; font-size:14px; line-height:1.42; white-space:pre-wrap; word-break:break-word; }
+    .bubble.bot, .bubble.operator { align-self:flex-start; background:var(--in); border-top-left-radius:2px; }
+    .bubble.customer { align-self:flex-end; background:var(--out); border-top-right-radius:2px; }
+    .meta { font-size:10px; color:var(--muted); margin-top:4px; text-align:right; }
+    .shortcuts { display:flex; flex-wrap:wrap; gap:6px; padding:8px 12px 4px; background:var(--panel); border-top:1px solid var(--line); }
+    .chip { flex:0 0 auto; background:#202c33; color:#d1d7db; border:1px solid #30414b; border-radius:999px; padding:6px 11px; font-size:12px; cursor:pointer; }
+    .chip:hover { border-color:var(--accent); color:#fff; }
+    .composer { display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--header); }
+    .composer input { flex:1; background:#2a3942; border:none; border-radius:20px; padding:10px 14px; color:var(--text); font-size:14px; outline:none; }
+    .icon-btn, .send-btn { border:none; border-radius:50%; width:38px; height:38px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px; }
+    .icon-btn { background:#2a3942; color:#d1d7db; }
+    .send-btn { background:var(--accent); color:#05261e; font-weight:700; }
+    .notice { font-size:11px; text-align:center; color:var(--muted); padding:4px 10px 8px; background:var(--header); }
+  </style>
+</head>
+<body>
+  <div class="phone">
+    <header>
+      <div class="avatar">NS</div>
+      <div class="hdr-info">
+        <div class="hdr-title" id="hdrTitle">NDR Saathi · Delivery Support</div>
+        <div class="hdr-sub" id="hdrSub">Loading shipment…</div>
+      </div>
+      <span class="status-pill" id="statusPill">Active</span>
+    </header>
+    <div class="messages" id="messages"></div>
+    <div class="shortcuts" id="shortcuts">
+      <button class="chip" data-text="Tomorrow evening">Deliver tomorrow evening</button>
+      <button class="chip" data-text="Day after tomorrow morning">Day after tomorrow morning</button>
+      <button class="chip" data-text="Yes, correct">Yes, confirm</button>
+      <button class="chip" data-text="Can I pay online instead?">Pay online</button>
+      <button class="chip" data-text="STOP">Stop messages</button>
+    </div>
+    <form class="composer" id="form">
+      <button type="button" class="icon-btn" id="locBtn" title="Share live location (saved internally, not sent to courier)">📍</button>
+      <button type="button" class="icon-btn" id="voiceBtn" title="Voice message">🎤</button>
+      <input id="input" autocomplete="off" placeholder="Type in English, Hindi, Hinglish or Tamil…" />
+      <button type="submit" class="send-btn" title="Send">➤</button>
+    </form>
+    <div class="notice" id="notice">Free text works in any of 4 languages. Location pins are saved internally (not sent to courier).</div>
+  </div>
+  <script>
+    const parts = location.pathname.split('/');
+    const convId = decodeURIComponent(parts[parts.length - 1] || '');
+    const token = new URLSearchParams(location.search).get('token') || '';
+    const msgsEl = document.getElementById('messages');
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const hdrTitle = document.getElementById('hdrTitle');
+    const hdrSub = document.getElementById('hdrSub');
+    const statusPill = document.getElementById('statusPill');
+    const notice = document.getElementById('notice');
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function renderMessages(list) {
+      msgsEl.innerHTML = '';
+      for (const m of list) {
+        const div = document.createElement('div');
+        div.className = 'bubble ' + (m.sender === 'customer' ? 'customer' : 'bot');
+        const label = m.sender === 'operator' ? 'Ops Agent · ' : '';
+        const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
+        div.innerHTML = `${esc(m.text)}<div class="meta">${label}${esc(time)}</div>`;
+        msgsEl.appendChild(div);
+      }
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+
+    async function loadChat() {
+      if (!convId || !token) {
+        hdrSub.textContent = 'Missing chat link token.';
+        return;
+      }
+      const res = await fetch(`/api/chat/${encodeURIComponent(convId)}?token=${encodeURIComponent(token)}`);
+      if (!res.ok) {
+        hdrSub.textContent = 'Access denied or chat not found.';
+        return;
+      }
+      const data = await res.json();
+      hdrTitle.textContent = `${data.brand} · Delivery Help`;
+      const slotMap = { morning: '9 AM to 12 PM', afternoon: '12 PM to 5 PM', evening: '5 PM to 9 PM' };
+      let sub = `AWB ${data.awb} · COD Rs ${data.cod_amount}`;
+      if (data.next_attempt && data.next_attempt.date) {
+        const [y, m, d] = data.next_attempt.date.split('-').map(Number);
+        const dt = new Date(Date.UTC(y, m - 1, d));
+        const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+        const mos = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        sub += ` · Next: ${days[dt.getUTCDay()]}, ${d} ${mos[m - 1]}, ${slotMap[data.next_attempt.slot] || data.next_attempt.slot}`;
+      }
+      hdrSub.textContent = sub;
+      statusPill.textContent = data.human_takeover ? 'Ops Agent' : data.status.replace(/_/g, ' ');
+      renderMessages(data.messages || []);
+    }
+
+    async function sendText(text) {
+      if (!text.trim()) return;
+      input.value = '';
+      const res = await fetch(`/api/chat/${encodeURIComponent(convId)}/messages?token=${encodeURIComponent(token)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (res.ok) {
+        await loadChat();
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      sendText(input.value);
+    });
+
+    document.getElementById('shortcuts').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (btn) sendText(btn.dataset.text);
+    });
+
+    document.getElementById('locBtn').addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        notice.textContent = 'Location sharing is not supported in this browser.';
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        await fetch(`/api/chat/${encodeURIComponent(convId)}/location?token=${encodeURIComponent(token)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        });
+        await loadChat();
+      }, () => {
+        notice.textContent = 'Location permission denied. You can still type your full address and pincode.';
+      });
+    });
+
+    document.getElementById('voiceBtn').addEventListener('click', () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        const manual = prompt('Browser speech recognition unavailable. Enter simulated voice transcript:');
+        if (manual) {
+          fetch(`/api/chat/${encodeURIComponent(convId)}/voice?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transcript: manual }),
+          }).then(loadChat);
+        }
+        return;
+      }
+      const rec = new SR();
+      rec.lang = 'en-IN';
+      notice.textContent = 'Listening… speak now.';
+      rec.onresult = async (ev) => {
+        const t = ev.results[0][0].transcript;
+        if (confirm(`I heard: "${t}". Send this message?`)) {
+          await fetch(`/api/chat/${encodeURIComponent(convId)}/voice?token=${encodeURIComponent(token)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transcript: t }),
+          });
+          await loadChat();
+        }
+        notice.textContent = 'Free text works in any of 4 languages. Location pins are saved internally (not sent to courier).';
+      };
+      rec.onerror = () => {
+        notice.textContent = 'Could not capture audio. Please type your message.';
+      };
+      rec.start();
+    });
+
+    loadChat();
+    setInterval(loadChat, 6000);
+  </script>
+</body>
+</html>
