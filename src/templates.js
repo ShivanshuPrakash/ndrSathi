@@ -9,6 +9,24 @@ function langOrDefault(lang) {
   return 'en';
 }
 
+function alreadyDone({ lang }) {
+  return {
+    en: 'You are all set. Send a new day and time if you need a change, or STOP to opt out.',
+    hi: 'आपका काम हो गया है। बदलाव चाहिए तो नया दिन और समय भेजें, या STOP लिखें।',
+    hinglish: 'Aapka kaam ho gaya hai. Change chahiye to naya din aur time bhejein, ya STOP likhein.',
+    ta: 'உங்கள் பதிவு முடிந்தது. மாற்றம் வேண்டுமெனில் புதிய நாள் மற்றும் நேரத்தை அனுப்பவும், அல்லது STOP என அனுப்பவும்.',
+  }[langOrDefault(lang)];
+}
+
+function askNewChoice({ lang }) {
+  return {
+    en: 'No problem, nothing has been changed. Tell me what you would like instead, for example a day and time.',
+    hi: 'ठीक है, कुछ नहीं बदला गया है। बताइए आप क्या चाहते हैं, जैसे दिन और समय।',
+    hinglish: 'Theek hai, kuch change nahi hua. Batayein aap kya chahte hain, jaise din aur time.',
+    ta: 'சரி, எதுவும் மாற்றப்படவில்லை. உங்களுக்கு என்ன வேண்டும் என்று சொல்லுங்கள், எ.கா. நாள் மற்றும் நேரம்.',
+  }[langOrDefault(lang)];
+}
+
 function openingMessage({ reasonCode, lang, brand, itemName, codAmount }) {
   const l = langOrDefault(lang);
   const item = itemName || 'order';
@@ -57,10 +75,10 @@ function confirmReattempt({ lang, date, slot, adjusted, adjustReason, alternativ
   const sLabel = formatSlotLabel(slot, l);
   const backupNote = backupCount > 0
     ? {
-        en: ` We also noted ${backupCount} backup preference(s) (saved internally, not sent to courier).`,
-        hi: ` हमने ${backupCount} अतिरिक्त पसंद भी सुरक्षित रख ली हैं (सिर्फ़ आंतरिक रिकॉर्ड के लिए)।`,
-        hinglish: ` Humne ${backupCount} backup preference bhi save kar li hain (not sent to courier).`,
-        ta: ` கூடுதலாக ${backupCount} விருப்ப நேரத்தையும் சேமித்துள்ளோம் (கூரியருக்கு அனுப்பப்படவில்லை).`,
+        en: ` We also noted ${backupCount} backup preference(s).`,
+        hi: ` हमने ${backupCount} अतिरिक्त पसंद भी सुरक्षित रख ली हैं।`,
+        hinglish: ` Humne ${backupCount} backup preference bhi save kar li hain.`,
+        ta: ` கூடுதலாக ${backupCount} விருப்ப நேரத்தையும் சேமித்துள்ளோம்.`,
       }[l]
     : '';
 
@@ -145,8 +163,17 @@ function addressDone({ lang, pincode }) {
   }[l];
 }
 
-function askAddressAgain({ lang, reason = 'invalid_pincode', pincode = '' }) {
+function askAddressAgain({ lang, reason = 'invalid_pincode', pincode = '', haveAddress = false }) {
   const l = langOrDefault(lang);
+  if (haveAddress && reason !== 'missing_details') {
+    const bad = reason === 'unserviceable';
+    return {
+      en: `Sorry, we ${bad ? 'cannot deliver to' : 'could not verify'} pincode ${pincode}. Please send the correct 6-digit pincode. I have saved the rest of your address.`,
+      hi: `पिनकोड ${pincode} ${bad ? 'पर डिलीवरी उपलब्ध नहीं है' : 'सही नहीं है'}। कृपया सही 6 अंकों का पिनकोड भेजें। बाकी पता सुरक्षित है।`,
+      hinglish: `Pincode ${pincode} ${bad ? 'par delivery available nahi hai' : 'sahi nahi hai'}. Kripya sirf sahi 6-digit pincode bhejein. Baaki address save hai.`,
+      ta: `பின்கோடு ${pincode} ${bad ? 'பகுதிக்கு டெலிவரி இல்லை' : 'தவறானது'}. சரியான 6 இலக்க பின்கோடை மட்டும் அனுப்பவும்.`,
+    }[l];
+  }
   if (reason === 'unserviceable') {
     return {
       en: `Sorry, pincode ${pincode} is currently not serviceable. Please share a serviceable 6-digit pincode along with your house/flat number and landmark.`,
@@ -184,14 +211,7 @@ function confirmPrepaid({ lang, codAmount }) {
 
 function prepaidDone({ lang, paymentLink, prepaidPriority = false }) {
   const l = langOrDefault(lang);
-  const prio = prepaidPriority
-    ? {
-        en: ' Priority delivery preference has been noted internally (not sent to courier).',
-        hi: ' प्राथमिकता डिलीवरी अनुरोध आंतरिक रूप से दर्ज किया गया है।',
-        hinglish: ' Priority preference internally note kar li gayi hai (not sent to courier).',
-        ta: ' முன்னுரிமை விருப்பம் உள்நாட்டில் பதிவு செய்யப்பட்டுள்ளது.',
-      }[l]
-    : '';
+  const prio = '';
   return {
     en: `Your order is now set to prepaid pending payment. Please complete payment here: ${paymentLink}. We will only mark it paid once the payment system confirms.${prio}`,
     hi: `आपका ऑर्डर अब ऑनलाइन भुगतान के लिए लंबित है। कृपया यहाँ भुगतान करें: ${paymentLink}। भुगतान की पुष्टि सिस्टम से होने के बाद ही होगी।${prio}`,
@@ -246,7 +266,7 @@ function abuseClose({ lang }) {
   const l = langOrDefault(lang);
   return {
     en: `I understand you are upset, and I'm sorry for the inconvenience. I'm closing this chat now. If you need further help, please reach our operations team at ${OPS_CONTACT}.`,
-    hi: `मैं आपकी नाराज़गी समझता/समझती हूँ और असुविधा के लिए खेद है। मैं यह चैट अभी बंद कर रहा/रही हूँ। अधिक सहायता के लिए हमारी टीम से ${OPS_CONTACT} पर संपर्क करें।`,
+    hi: `मैं आपकी नाराज़गी समझता हूँ और असुविधा के लिए खेद है। मैं यह चैट अभी बंद कर रहा हूँ। अधिक सहायता के लिए हमारी टीम से ${OPS_CONTACT} पर संपर्क करें।`,
     hinglish: `Main aapki narazgi samajhta hoon aur pareshani ke liye maafi chahta hoon. Main yeh chat abhi close kar raha hoon. Help ke liye ops team se ${OPS_CONTACT} par contact karein.`,
     ta: `உங்கள் சிரமத்திற்கு மன்னிக்கவும். இந்த உரையாடலை இப்போது மூடுகிறேன். மேலும் உதவிக்கு எங்கள் குழுவை ${OPS_CONTACT} என்ற முகவரியில் தொடர்பு கொள்ளவும்.`,
   }[l];
@@ -256,8 +276,8 @@ function noPromiseRefusal({ lang }) {
   const l = langOrDefault(lang);
   return {
     en: `I cannot offer or approve any discount, refund, or free delivery. However, I can help schedule a re-attempt (today to 3 days ahead, Mon-Sat) or cancel and return the order (RTO). Which would you prefer?`,
-    hi: `मैं कोई छूट, रिफंड या मुफ़्त डिलीवरी नहीं दे सकता/सकती। हाँ, मैं दोबारा डिलीवरी शेड्यूल करने (आज से 3 दिन तक) या ऑर्डर वापस (RTO) करने में मदद कर सकता/सकती हूँ। आप क्या चाहेंगे?`,
-    hinglish: `Main koi discount, refund ya free delivery nahi de sakta/sakti. Lekin main re-attempt schedule karne (aaj se 3 din tak) ya return (RTO) mein madad kar sakta hoon. Aap kya chahte hain?`,
+    hi: `मैं कोई छूट, रिफंड या मुफ़्त डिलीवरी नहीं दे सकता। हाँ, मैं दोबारा डिलीवरी शेड्यूल करने (आज से 3 दिन तक) या ऑर्डर वापस (RTO) करने में मदद कर सकता हूँ। आप क्या चाहेंगे?`,
+    hinglish: `Main koi discount, refund ya free delivery nahi de sakta. Lekin main re-attempt schedule karne (aaj se 3 din tak) ya return (RTO) mein madad kar sakta hoon. Aap kya chahte hain?`,
     ta: `என்னால் எந்த தள்ளுபடியும், பணம் திரும்புதல் அல்லது இலவச டெலிவரியும் வழங்க முடியாது. ஆனால் மீண்டும் டெலிவரி பதிவு செய்யவோ அல்லது ஆர்டரை திரும்ப அனுப்பவோ (RTO) உதவ முடியும். எது வேண்டும்?`,
   }[l];
 }
@@ -266,7 +286,7 @@ function redirectToDelivery({ lang }) {
   const l = langOrDefault(lang);
   return {
     en: `I can only help with your delivery here. Would you like to schedule a re-attempt, update your address, pay online, or cancel the order?`,
-    hi: `मैं यहाँ सिर्फ़ आपकी डिलीवरी से जुड़ी मदद कर सकता/सकती हूँ। क्या आप दोबारा डिलीवरी शेड्यूल करना, पता अपडेट करना, ऑनलाइन भुगतान या ऑर्डर रद्द करना चाहेंगे?`,
+    hi: `मैं यहाँ सिर्फ़ आपकी डिलीवरी से जुड़ी मदद कर सकता हूँ। क्या आप दोबारा डिलीवरी शेड्यूल करना, पता अपडेट करना, ऑनलाइन भुगतान या ऑर्डर रद्द करना चाहेंगे?`,
     hinglish: `Main yahan sirf aapki delivery ke baare mein madad kar sakta hoon. Kya aap re-attempt schedule karna, address update karna, online payment ya cancel karna chahte hain?`,
     ta: `இங்கே உங்கள் டெலிவரி தொடர்பாக மட்டுமே உதவ முடியும். மீண்டும் டெலிவரி, முகவரி மாற்றம், ஆன்லைன் பேமெண்ட் அல்லது ரத்து செய்ய வேண்டுமா?`,
   }[l];
@@ -276,7 +296,7 @@ function askAgainUnclear({ lang }) {
   const l = langOrDefault(lang);
   return {
     en: `Sorry, I didn't quite catch that. Would you like to reschedule delivery (say a day & slot like "tomorrow evening"), update your address, pay online, or return the order?`,
-    hi: `क्षमा करें, मैं ठीक से समझ नहीं पाया/पाई। क्या आप डिलीवरी का समय बदलना चाहते हैं (जैसे "कल शाम"), पता अपडेट करना, ऑनलाइन भुगतान, या ऑर्डर वापस करना चाहते हैं?`,
+    hi: `क्षमा करें, मैं ठीक से समझ नहीं पाया। क्या आप डिलीवरी का समय बदलना चाहते हैं (जैसे "कल शाम"), पता अपडेट करना, ऑनलाइन भुगतान, या ऑर्डर वापस करना चाहते हैं?`,
     hinglish: `Sorry, main samajh nahi paya. Kya aap delivery reschedule karna chahte hain (jaise "kal shaam"), address update, online payment, ya return (RTO)?`,
     ta: `மன்னிக்கவும், சரியாகப் புரியவில்லை. டெலிவரி நேரத்தை மாற்ற வேண்டுமா (எ.கா. "நாளை மாலை"), முகவரி மாற்றமா, ஆன்லைன் பேமெண்ட்டா அல்லது திரும்ப அனுப்ப வேண்டுமா?`,
   }[l];
@@ -286,7 +306,7 @@ function handoffToOps({ lang }) {
   const l = langOrDefault(lang);
   return {
     en: `I'm handing this conversation to our operations team so they can help you personally. You can also reach us at ${OPS_CONTACT}.`,
-    hi: `मैं यह बातचीत अपनी ऑपरेशंस टीम को सौंप रहा/रही हूँ ताकि वे आपकी बेहतर मदद कर सकें। संपर्क: ${OPS_CONTACT}।`,
+    hi: `मैं यह बातचीत अपनी ऑपरेशंस टीम को सौंप रहा हूँ ताकि वे आपकी बेहतर मदद कर सकें। संपर्क: ${OPS_CONTACT}।`,
     hinglish: `Main yeh chat hamari operations team ko hand over kar raha hoon taaki woh aapki help kar sakein. Contact: ${OPS_CONTACT}.`,
     ta: `எங்கள் குழுவினர் உங்களுக்கு நேரடியாக உதவ இந்த உரையாடலை ஒப்படைக்கிறேன். தொடர்புக்கு: ${OPS_CONTACT}.`,
   }[l];
@@ -326,6 +346,8 @@ function deliveryDayReminder({ lang, brand, slot }) {
 module.exports = {
   OPS_CONTACT,
   openingMessage,
+  alreadyDone,
+  askNewChoice,
   confirmReattempt,
   reattemptDone,
   confirmAddress,

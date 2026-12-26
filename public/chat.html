@@ -1,193 +1,197 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NDR Saathi — Delivery Chat</title>
-  <style>
-    :root { --bg:#0b141a; --header:#202c33; --panel:#111b21; --in:#202c33; --out:#005c4b; --text:#e9edef; --muted:#8696a0; --accent:#00a884; --line:#2a3942; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#090e11; color:var(--text); display:flex; justify-content:center; height:100dvh; }
-    .phone { width:100%; max-width:480px; height:100dvh; display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line); border-right:1px solid var(--line); }
-    header { background:var(--header); padding:12px 14px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); }
-    .avatar { width:38px; height:38px; border-radius:50%; background:var(--accent); color:#05261e; font-weight:700; display:flex; align-items:center; justify-content:center; }
-    .hdr-info { flex:1; min-width:0; }
-    .hdr-title { font-weight:600; font-size:15px; }
-    .hdr-sub { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .status-pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#063e34; color:#53f2c4; }
-    .messages { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; background:radial-gradient(circle at 20% 20%, #101c24, #0b141a); }
-    .bubble { max-width:85%; padding:9px 12px; border-radius:10px; font-size:14px; line-height:1.42; white-space:pre-wrap; word-break:break-word; }
-    .bubble.bot, .bubble.operator { align-self:flex-start; background:var(--in); border-top-left-radius:2px; }
-    .bubble.customer { align-self:flex-end; background:var(--out); border-top-right-radius:2px; }
-    .meta { font-size:10px; color:var(--muted); margin-top:4px; text-align:right; }
-    .shortcuts { display:flex; flex-wrap:wrap; gap:6px; padding:8px 12px 4px; background:var(--panel); border-top:1px solid var(--line); }
-    .chip { flex:0 0 auto; background:#202c33; color:#d1d7db; border:1px solid #30414b; border-radius:999px; padding:6px 11px; font-size:12px; cursor:pointer; }
-    .chip:hover { border-color:var(--accent); color:#fff; }
-    .composer { display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--header); }
-    .composer input { flex:1; background:#2a3942; border:none; border-radius:20px; padding:10px 14px; color:var(--text); font-size:14px; outline:none; }
-    .icon-btn, .send-btn { border:none; border-radius:50%; width:38px; height:38px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:16px; }
-    .icon-btn { background:#2a3942; color:#d1d7db; }
-    .send-btn { background:var(--accent); color:#05261e; font-weight:700; }
-    .notice { font-size:11px; text-align:center; color:var(--muted); padding:4px 10px 8px; background:var(--header); }
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delivery help</title>
+<style>
+  :root { --bg:#f6f1ea; --head:#14213d; --bot:#fff; --me:#d9fdd3; --text:#14213d; --muted:#64748b; --accent:#c2560c; --line:#e3e8ef; --bar:#fff; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; -webkit-font-smoothing:antialiased; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",sans-serif; background:#d1d7db; color:var(--text); display:flex; justify-content:center; }
+  .phone { width:100%; max-width:480px; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--bg); }
+  header { background:var(--head); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; border-bottom:3px solid #f97316; }
+  header b { font-size:17px; display:block; }
+  header span { font-size:13px; opacity:.85; }
+  .messages { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; }
+  .bubble { max-width:85%; padding:9px 12px; border-radius:10px; font-size:15px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:0 1px 1px rgba(0,0,0,.12); }
+  .bot { align-self:flex-start; background:var(--bot); }
+  .customer { align-self:flex-end; background:var(--me); }
+  .meta { font-size:11px; color:var(--muted); text-align:right; margin-top:3px; }
+  button { font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  .choices { display:flex; flex-wrap:wrap; gap:8px; padding:0 14px 10px; }
+  .choice { flex:1 1 40%; background:#fff; color:var(--accent); border:1px solid var(--accent); border-radius:10px; padding:10px; font-size:14px; font-weight:600; }
+  .panel { margin:0 14px 10px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:14px; }
+  .panel .row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:8px 12px; font-size:14px; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  .btn.rec { background:#c62828; border-color:#c62828; color:#fff; }
+  footer { background:var(--bar); padding:10px 12px 12px; border-top:1px solid var(--line); }
+  form { display:flex; gap:8px; }
+  form input { flex:1; min-width:0; border:1px solid var(--line); border-radius:22px; padding:11px 15px; font-size:16px; }
+  .tools { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .tools .btn { flex:1 1 30%; }
+  .notice { font-size:13px; color:#8a4b00; margin-top:6px; }
+  a { color:var(--accent); }
+</style>
 </head>
 <body>
-  <div class="phone">
-    <header>
-      <div class="avatar">NS</div>
-      <div class="hdr-info">
-        <div class="hdr-title" id="hdrTitle">NDR Saathi · Delivery Support</div>
-        <div class="hdr-sub" id="hdrSub">Loading shipment…</div>
-      </div>
-      <span class="status-pill" id="statusPill">Active</span>
-    </header>
-    <div class="messages" id="messages"></div>
-    <div class="shortcuts" id="shortcuts">
-      <button class="chip" data-text="Tomorrow evening">Deliver tomorrow evening</button>
-      <button class="chip" data-text="Day after tomorrow morning">Day after tomorrow morning</button>
-      <button class="chip" data-text="Yes, correct">Yes, confirm</button>
-      <button class="chip" data-text="Can I pay online instead?">Pay online</button>
-      <button class="chip" data-text="STOP">Stop messages</button>
-    </div>
-    <form class="composer" id="form">
-      <button type="button" class="icon-btn" id="locBtn" title="Share live location (saved internally, not sent to courier)">📍</button>
-      <button type="button" class="icon-btn" id="voiceBtn" title="Voice message">🎤</button>
-      <input id="input" autocomplete="off" placeholder="Type in English, Hindi, Hinglish or Tamil…" />
-      <button type="submit" class="send-btn" title="Send">➤</button>
+<div class="phone">
+  <header><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f97316"/><path d="M16 7l8 4.2v9.6L16 25l-8-4.2v-9.6z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 11.5L16 15.5l7.5-4M16 15.5V24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><div><b id="title">Delivery help</b><span id="sub">Loading…</span></div></header>
+  <div class="messages" id="messages"></div>
+  <div class="choices" id="choices"></div>
+  <div class="panel" id="locPanel" hidden></div>
+  <div class="panel" id="voicePanel" hidden></div>
+  <footer>
+    <form id="form">
+      <input id="input" autocomplete="off" />
+      <button type="submit" class="btn primary" id="sendBtn"></button>
     </form>
-    <div class="notice" id="notice">Free text works in any of 4 languages. Location pins are saved internally (not sent to courier).</div>
-  </div>
-  <script>
-    const parts = location.pathname.split('/');
-    const convId = decodeURIComponent(parts[parts.length - 1] || '');
-    const token = new URLSearchParams(location.search).get('token') || '';
-    const msgsEl = document.getElementById('messages');
-    const form = document.getElementById('form');
-    const input = document.getElementById('input');
-    const hdrTitle = document.getElementById('hdrTitle');
-    const hdrSub = document.getElementById('hdrSub');
-    const statusPill = document.getElementById('statusPill');
-    const notice = document.getElementById('notice');
+    <div class="tools">
+      <button type="button" class="btn" id="voiceBtn"></button>
+      <button type="button" class="btn" id="locBtn" hidden></button>
+      <button type="button" class="btn" id="stopBtn"></button>
+    </div>
+    <div class="notice" id="notice" hidden></div>
+  </footer>
+</div>
+<script>
+const T = {
+  en: { send:'Send', type:'Type your message', voice:'🎤 Speak', stopRec:'⏹ Stop recording', loc:'📍 Send my location', stop:'Stop messages', heard:'I heard:', again:'Record again', cancel:'Cancel', locGot:'Location received', map:'See on map', remove:'Remove', noVoice:'Voice is not supported in this browser. Please type.', noLoc:'Location is off. Please type your address with a nearby landmark.', fail:'Not sent. Please try again.', listening:'Listening…', team:'Our team is replying', confirmStop:'Stop all delivery messages?', yesStop:'Yes, stop', cod:'Cash to pay', next:'Next delivery', you:'Team' },
+  hinglish: { send:'Bhejein', type:'Apna message likhein', voice:'🎤 Bolein', stopRec:'⏹ Recording rokein', loc:'📍 Meri location bhejein', stop:'Messages band karein', heard:'Maine suna:', again:'Dobara bolein', cancel:'Cancel', locGot:'Location mil gayi', map:'Map par dekhein', remove:'Hatayein', noVoice:'Is browser mein voice nahi chalti. Kripya likhein.', noLoc:'Location band hai. Address aur paas ka landmark likhein.', fail:'Nahi gaya. Dobara try karein.', listening:'Sun raha hoon…', team:'Hamari team jawab de rahi hai', confirmStop:'Saare delivery messages band karein?', yesStop:'Haan, band karein', cod:'Cash dena hai', next:'Agli delivery', you:'Team' },
+  hi: { send:'भेजें', type:'अपना संदेश लिखें', voice:'🎤 बोलें', stopRec:'⏹ रिकॉर्डिंग रोकें', loc:'📍 मेरी लोकेशन भेजें', stop:'संदेश बंद करें', heard:'मैंने सुना:', again:'दोबारा बोलें', cancel:'रद्द करें', locGot:'लोकेशन मिल गई', map:'मैप पर देखें', remove:'हटाएँ', noVoice:'इस ब्राउज़र में आवाज़ नहीं चलती। कृपया लिखें।', noLoc:'लोकेशन बंद है। पता और पास का लैंडमार्क लिखें।', fail:'नहीं भेजा गया। फिर कोशिश करें।', listening:'सुन रहा हूँ…', team:'हमारी टीम जवाब दे रही है', confirmStop:'सभी डिलीवरी संदेश बंद करें?', yesStop:'हाँ, बंद करें', cod:'नकद देना है', next:'अगली डिलीवरी', you:'टीम' },
+  ta: { send:'அனுப்பு', type:'உங்கள் செய்தியை எழுதவும்', voice:'🎤 பேசவும்', stopRec:'⏹ பதிவை நிறுத்து', loc:'📍 என் இருப்பிடத்தை அனுப்பு', stop:'செய்திகளை நிறுத்து', heard:'நான் கேட்டது:', again:'மீண்டும் பேசவும்', cancel:'ரத்து', locGot:'இருப்பிடம் கிடைத்தது', map:'வரைபடத்தில் பார்', remove:'நீக்கு', noVoice:'இந்த உலாவியில் குரல் வேலை செய்யாது. தட்டச்சு செய்யவும்.', noLoc:'இருப்பிடம் முடக்கப்பட்டுள்ளது. முகவரியையும் அடையாளத்தையும் எழுதவும்.', fail:'அனுப்பப்படவில்லை. மீண்டும் முயற்சிக்கவும்.', listening:'கேட்கிறேன்…', team:'எங்கள் குழு பதிலளிக்கிறது', confirmStop:'அனைத்து டெலிவரி செய்திகளையும் நிறுத்தவா?', yesStop:'ஆம், நிறுத்து', cod:'செலுத்த வேண்டியது', next:'அடுத்த டெலிவரி', you:'குழு' },
+};
+const convId = decodeURIComponent(location.pathname.split('/').pop() || '');
+const token = new URLSearchParams(location.search).get('token') || '';
+const $ = (id) => document.getElementById(id);
+const api = (sub = '', opts) => fetch(`/api/chat/${encodeURIComponent(convId)}${sub}?token=${encodeURIComponent(token)}`, opts);
+const post = (sub, body) => api(sub, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+let t = T.en, lang = 'en', lastKey = '', busy = false;
 
-    function esc(s) {
-      return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
+function note(msg) { $('notice').textContent = msg || ''; $('notice').hidden = !msg; }
 
-    function renderMessages(list) {
-      msgsEl.innerHTML = '';
-      for (const m of list) {
-        const div = document.createElement('div');
-        div.className = 'bubble ' + (m.sender === 'customer' ? 'customer' : 'bot');
-        const label = m.sender === 'operator' ? 'Ops Agent · ' : '';
-        const time = m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '';
-        div.innerHTML = `${esc(m.text)}<div class="meta">${label}${esc(time)}</div>`;
-        msgsEl.appendChild(div);
-      }
-      msgsEl.scrollTop = msgsEl.scrollHeight;
-    }
+function linkify(text) { return esc(text).replace(/https?:\/\/[^\s<]+?(?=[.।]?(\s|$))/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
 
-    async function loadChat() {
-      if (!convId || !token) {
-        hdrSub.textContent = 'Missing chat link token.';
-        return;
-      }
-      const res = await fetch(`/api/chat/${encodeURIComponent(convId)}?token=${encodeURIComponent(token)}`);
-      if (!res.ok) {
-        hdrSub.textContent = 'Access denied or chat not found.';
-        return;
-      }
-      const data = await res.json();
-      hdrTitle.textContent = `${data.brand} · Delivery Help`;
-      const slotMap = { morning: '9 AM to 12 PM', afternoon: '12 PM to 5 PM', evening: '5 PM to 9 PM' };
-      let sub = `AWB ${data.awb} · COD Rs ${data.cod_amount}`;
-      if (data.next_attempt && data.next_attempt.date) {
-        const [y, m, d] = data.next_attempt.date.split('-').map(Number);
-        const dt = new Date(Date.UTC(y, m - 1, d));
-        const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-        const mos = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-        sub += ` · Next: ${days[dt.getUTCDay()]}, ${d} ${mos[m - 1]}, ${slotMap[data.next_attempt.slot] || data.next_attempt.slot}`;
-      }
-      hdrSub.textContent = sub;
-      statusPill.textContent = data.human_takeover ? 'Ops Agent' : data.status.replace(/_/g, ' ');
-      renderMessages(data.messages || []);
-    }
+async function load() {
+  if (!convId || !token) { $('sub').textContent = 'This chat link is incomplete.'; return; }
+  const res = await api();
+  if (!res.ok) { $('sub').textContent = 'Chat not found.'; return; }
+  const d = await res.json();
+  lang = T[d.language] ? d.language : 'en'; t = T[lang];
+  $('title').textContent = `${d.brand} delivery help`;
+  let sub = `${t.cod}: ₹${d.cod_amount}`;
+  if (d.next_attempt) sub = `${t.next}: ${new Date(d.next_attempt.date + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', timeZone:'UTC' })}`;
+  $('sub').textContent = d.human_takeover ? t.team : sub;
+  $('input').placeholder = t.type; $('sendBtn').textContent = t.send; $('stopBtn').textContent = t.stop;
+  if (!recording) $('voiceBtn').textContent = t.voice;
+  $('locBtn').textContent = t.loc;
+  const optedOut = d.state === 'OPTED_OUT';
+  $('locBtn').hidden = d.reason_code !== 'ADDRESS_ISSUE' || optedOut || Boolean(d.location);
+  $('stopBtn').hidden = optedOut;
+  showLocation(d.location);
 
-    async function sendText(text) {
-      if (!text.trim()) return;
-      input.value = '';
-      const res = await fetch(`/api/chat/${encodeURIComponent(convId)}/messages?token=${encodeURIComponent(token)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      if (res.ok) {
-        await loadChat();
-      }
-    }
+  const key = d.messages.length ? `${d.messages.length}:${d.messages[d.messages.length - 1].id}` : '';
+  if (key !== lastKey) {
+    lastKey = key;
+    $('messages').innerHTML = d.messages.map((m) => {
+      const time = new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+      return `<div class="bubble ${m.sender === 'customer' ? 'customer' : 'bot'}">${linkify(m.text)}<div class="meta">${m.sender === 'operator' ? esc(t.you) + ' · ' : ''}${esc(time)}</div></div>`;
+    }).join('');
+    $('messages').scrollTop = $('messages').scrollHeight;
+  }
+  const html = (d.suggestions || []).map((s) => `<button class="choice" data-text="${esc(s.text)}">${esc(s.label)}</button>`).join('');
+  if ($('choices').dataset.html !== html) { $('choices').dataset.html = html; $('choices').innerHTML = html; $('messages').scrollTop = $('messages').scrollHeight; }
+}
 
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      sendText(input.value);
-    });
+async function send(text, sub = '/messages') {
+  text = text.trim();
+  if (!text || busy) return false;
+  busy = true; $('sendBtn').disabled = true; note('');
+  $('choices').querySelectorAll('button').forEach((b) => (b.disabled = true));
+  try {
+    const res = await post(sub, sub === '/voice' ? { transcript: text } : { text });
+    if (!res.ok) throw new Error();
+    await load();
+    return true;
+  } catch { note(t.fail); return false; }
+  finally { busy = false; $('sendBtn').disabled = false; $('choices').querySelectorAll('button').forEach((b) => (b.disabled = false)); }
+}
 
-    document.getElementById('shortcuts').addEventListener('click', (e) => {
-      const btn = e.target.closest('.chip');
-      if (btn) sendText(btn.dataset.text);
-    });
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('input').value;
+  $('input').value = '';
+  if (!(await send(text))) $('input').value = text;
+});
+$('choices').addEventListener('click', (e) => { const b = e.target.closest('.choice'); if (b) send(b.dataset.text); });
 
-    document.getElementById('locBtn').addEventListener('click', () => {
-      if (!navigator.geolocation) {
-        notice.textContent = 'Location sharing is not supported in this browser.';
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        await fetch(`/api/chat/${encodeURIComponent(convId)}/location?token=${encodeURIComponent(token)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        });
-        await loadChat();
-      }, () => {
-        notice.textContent = 'Location permission denied. You can still type your full address and pincode.';
-      });
-    });
+function panel(el, html, actions) {
+  el.innerHTML = html;
+  el.hidden = false;
+  el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', actions[b.dataset.act]));
+}
 
-    document.getElementById('voiceBtn').addEventListener('click', () => {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        const manual = prompt('Browser speech recognition unavailable. Enter simulated voice transcript:');
-        if (manual) {
-          fetch(`/api/chat/${encodeURIComponent(convId)}/voice?token=${encodeURIComponent(token)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ transcript: manual }),
-          }).then(loadChat);
-        }
-        return;
-      }
-      const rec = new SR();
-      rec.lang = 'en-IN';
-      notice.textContent = 'Listening… speak now.';
-      rec.onresult = async (ev) => {
-        const t = ev.results[0][0].transcript;
-        if (confirm(`I heard: "${t}". Send this message?`)) {
-          await fetch(`/api/chat/${encodeURIComponent(convId)}/voice?token=${encodeURIComponent(token)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ transcript: t }),
-          });
-          await loadChat();
-        }
-        notice.textContent = 'Free text works in any of 4 languages. Location pins are saved internally (not sent to courier).';
-      };
-      rec.onerror = () => {
-        notice.textContent = 'Could not capture audio. Please type your message.';
-      };
-      rec.start();
-    });
+$('stopBtn').addEventListener('click', () => {
+  const el = $('voicePanel');
+  panel(el, `${esc(t.confirmStop)}<div class="row"><button class="btn primary" data-act="yes">${esc(t.yesStop)}</button><button class="btn" data-act="no">${esc(t.cancel)}</button></div>`,
+    { yes: () => { el.hidden = true; send('STOP'); }, no: () => (el.hidden = true) });
+});
 
-    loadChat();
-    setInterval(loadChat, 6000);
-  </script>
+let shownLoc = '';
+function showLocation(loc) {
+  const el = $('locPanel');
+  if (!loc) { el.hidden = true; shownLoc = ''; return; }
+  const key = `${loc.lat},${loc.lng},${lang}`;
+  if (key === shownLoc) return;
+  shownLoc = key;
+  panel(el, `✅ ${esc(t.locGot)} · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${Number(loc.lat)},${Number(loc.lng)}">${esc(t.map)}</a><div class="row"><button class="btn" data-act="remove">${esc(t.remove)}</button></div>`,
+    { remove: async () => { await api('/location', { method:'DELETE' }); await load(); } });
+}
+
+$('locBtn').addEventListener('click', () => {
+  note('');
+  if (!navigator.geolocation) return note(t.noLoc);
+  $('locBtn').disabled = true;
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    await post('/location', { lat: pos.coords.latitude, lng: pos.coords.longitude });
+    $('locBtn').disabled = false;
+    await load();
+  }, () => { $('locBtn').disabled = false; note(t.noLoc); }, { timeout: 10000 });
+});
+
+let recording = null;
+$('voiceBtn').addEventListener('click', () => {
+  if (recording) return recording.stop();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return note(t.noVoice);
+  note('');
+  const el = $('voicePanel');
+  el.hidden = true;
+  const rec = new SR();
+  rec.lang = { en:'en-IN', hinglish:'hi-IN', hi:'hi-IN', ta:'ta-IN' }[lang];
+  rec.interimResults = false;
+  let heard = '';
+  rec.onresult = (ev) => { heard = Array.from(ev.results).map((r) => r[0].transcript).join(' '); };
+  rec.onerror = () => note(t.noVoice);
+  rec.onend = () => {
+    recording = null;
+    $('voiceBtn').classList.remove('rec');
+    $('voiceBtn').textContent = t.voice;
+    if (!heard) return;
+    panel(el, `${esc(t.heard)} <b>${esc(heard)}</b><div class="row"><button class="btn primary" data-act="ok">${esc(t.send)}</button><button class="btn" data-act="again">${esc(t.again)}</button><button class="btn" data-act="no">${esc(t.cancel)}</button></div>`,
+      { ok: () => { el.hidden = true; send(heard, '/voice'); }, again: () => { el.hidden = true; $('voiceBtn').click(); }, no: () => (el.hidden = true) });
+  };
+  recording = rec;
+  $('voiceBtn').classList.add('rec');
+  $('voiceBtn').textContent = t.stopRec;
+  rec.start();
+});
+
+load();
+setInterval(() => { if (!busy) load().catch(() => {}); }, 3000);
+</script>
 </body>
 </html>

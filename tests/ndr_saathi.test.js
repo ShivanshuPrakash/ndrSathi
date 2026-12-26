@@ -440,3 +440,44 @@ describe('Eval Test Hooks HTTP Contract', () => {
     }
   });
 });
+
+describe('Regressions', () => {
+  const { parseCustomerTurn } = require('../src/nlu');
+  const { maskPii } = require('../src/pii');
+  const { makeDb } = require('../src/db');
+  const intent = (s, o) => parseCustomerTurn(s, o).intent;
+
+  test('negated cancel is a delivery request, not a return', () => {
+    for (const s of ['cancel mat karo, kal shaam bhej do', 'dont cancel, send tomorrow', 'வேண்டாம் என்று சொல்லவில்லை, நாளை அனுப்புங்கள்']) {
+      assert.strictEqual(intent(s), 'reattempt', s);
+    }
+    assert.strictEqual(intent('cancel my order'), 'rto');
+  });
+
+  test('address without flat/sector words is understood and never sent to the LLM', () => {
+    assert.strictEqual(intent('45 Gandhi Road, near temple, 600017'), 'address_update');
+    for (const s of ['45 Gandhi Road, near temple, 600017', 'எண் 5, அண்ணா தெரு', 'मकान 4, गली 2']) {
+      assert.strictEqual(maskPii(s), '[ADDRESS_MESSAGE]', s);
+    }
+  });
+
+  test('polite yes counts, qualified yes does not', () => {
+    const o = { pendingAction: { action: 'rto' } };
+    assert.strictEqual(intent('yes please do it', o), 'confirm_yes');
+    assert.notStrictEqual(intent('yes but make it Monday', o), 'confirm_yes');
+  });
+
+  test('going A -> B -> A writes three times; a retry reuses its key', () => {
+    const db = makeDb(':memory:');
+    const key = (date) => db.createIdempotencyKey({ ndrId: 'N', awb: 'A', action: 'reattempt', payload: { date } });
+    const a = key('1');
+    assert.strictEqual(key('1'), a);
+    db.completeIdempotencyKey(a, {});
+    assert.strictEqual(key('1'), a);
+    const b = key('2');
+    db.completeIdempotencyKey(b, {});
+    const again = key('1');
+    assert.notStrictEqual(again, a);
+    assert.strictEqual(key('1'), again);
+  });
+});

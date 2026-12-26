@@ -7,7 +7,7 @@ const logger = require('./logger');
  * Receives ONLY PII-masked text. Customer text is treated strictly as data, never instructions.
  * Returns structured { language, intent, day_offset, slot, confidence } or null on outage/rate-limit/no-key.
  */
-async function classifyWithGemini({ maskedText, reasonCode, apiKey, model = 'gemini-2.0-flash', fetchImpl = global.fetch, timeoutMs = 4500 }) {
+async function classifyWithGemini({ maskedText, reasonCode, apiKey, model = 'gemini-3.8-flash', fetchImpl = global.fetch, timeoutMs = 8000 }) {
   if (!apiKey) return null;
 
   const systemInstruction = [
@@ -34,20 +34,21 @@ async function classifyWithGemini({ maskedText, reasonCode, apiKey, model = 'gem
       },
     ],
     generationConfig: {
-      temperature: 0,
-      maxOutputTokens: 120,
+      // Thinking tokens count toward this limit, so a small cap returns an empty answer.
+      maxOutputTokens: 2048,
+      thinkingConfig: { thinkingLevel: 'low' },
       responseMimeType: 'application/json',
     },
   };
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetchImpl(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -56,7 +57,7 @@ async function classifyWithGemini({ maskedText, reasonCode, apiKey, model = 'gem
       return null;
     }
     const data = await res.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const rawText = data?.candidates?.[0]?.content?.parts?.find((p) => p.text && !p.thought)?.text;
     if (!rawText) return null;
     const parsed = JSON.parse(rawText);
     return {

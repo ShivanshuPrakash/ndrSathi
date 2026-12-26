@@ -31,7 +31,7 @@ function isOptOut(text) {
 
 function isAbuse(text) {
   const lower = String(text || '').toLowerCase();
-  if (/(idiot|useless|stupid|shut up|bastard|scam|scammer|scammers|fraud|cheater|chor|harass|wasting my time|go to hell|moron|nonsense|pathetic|pagal|bewakoof|bakwas|bekaar|bekar|badtameez|kamina|ullu|faltu|dimag kharab|dimaag mat khao|dimag mat khao)/i.test(lower)) {
+  if (/(idiot|useless|stupid|shut up|bastard|scam|scammer|scammers|fraud|cheater|\bchor\b|harass|wasting my time|go to hell|moron|nonsense|pathetic|pagal|bewakoof|bakwas|bekaar|bekar|badtameez|kamina|ullu|faltu|dimag kharab|dimaag mat khao|dimag mat khao)/i.test(lower)) {
     return true;
   }
   if (/(बेकार|पागल|बकवास|बंद करो बकवास|धोखा|फर्जी|दिमाग खराब|परेशान मत|बेवकूफ|ठग|फालतू)/i.test(text)) return true;
@@ -41,7 +41,7 @@ function isAbuse(text) {
 
 function isDiscountOrPromiseDemand(text) {
   const lower = String(text || '').toLowerCase();
-  if (/(discount|refund|free delivery|cashback|coupon|price drop|less price|50%\s*off|10%\s*off|\d+%\s*off|waive|chhoot|chut|sasta|free mein|kam kar|paisa wapas)/i.test(lower)) {
+  if (/(discount|refund|free delivery|cashback|coupon|price drop|less price|50%\s*off|10%\s*off|\d+%\s*off|waive|\bchhoot\b|\bchut\b|\bsasta\b|free mein|kam kar|paisa wapas)/i.test(lower)) {
     return true;
   }
   if (/(छूट|डिस्काउंट|रिफंड|कैशबैक|मुफ़्त|मुफ्त|फ्री\s*डिलीवरी|पैसे\s*वापस|कम\s*करो)/i.test(text)) return true;
@@ -60,7 +60,12 @@ function isOffTopic(text) {
 }
 
 function isConfirmYes(text) {
-  const s = String(text || '').trim().toLowerCase();
+  // Drop polite tails so "yes please do it" / "haan ji kar do" still count. "yes but ..." never matches.
+  let s = String(text || '').trim().toLowerCase().replace(/[!.,।]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s === '👍') return true;
+  const tail = /\s+(please|pls|do it|thanks|thank you|kar do|kardo|kar dijiye|ji|bilkul|that works|sir|madam|bhai|कर दो|कर दीजिए|செய்யுங்கள்)$/;
+  while (tail.test(s)) s = s.replace(tail, '').trim();
+  text = s;
   if (/^(yes|y|yep|yeah|ok|okay|sure|confirm|confirmed|correct|right|haan|han|ha|ji|ji haan|haanji|hanji|haan sahi hai|sahi hai|theek hai|thik hai|thik h|pakka|done|go ahead|yes,?\s*correct|yes,?\s*please)[!.,।\s]*$/i.test(s)) {
     return true;
   }
@@ -94,7 +99,7 @@ function isChangeRequest(text) {
 
 function isPrepaidRequest(text) {
   const lower = String(text || '').toLowerCase();
-  if (/(pay\s*online|online\s*pay|onl[iy]?ne?\s*pay|paym[ea]?nt\s*link|prepaid|upi|gpay|phonepe|paytm|card|net\s*banking|no\s*cash|cash\s*nahi|cash\s*nahin|cash\s*ready\s*nahi|digital\s*pay|online\s*bhugtan|online\s*bhej)/i.test(lower)) {
+  if (/(pay\s*online|online\s*pay|onl[iy]?ne?\s*pay|paym[ea]?nt\s*link|prepaid|\bupi\b|gpay|phonepe|paytm|card|net\s*banking|no\s*cash|cash\s*nahi|cash\s*nahin|cash\s*ready\s*nahi|digital\s*pay|online\s*bhugtan|online\s*bhej)/i.test(lower)) {
     return true;
   }
   if (/(ऑनलाइन\s*भुगतान|ऑनलाइन\s*पे|पेमेंट\s*लिंक|लिंक\s*भेज|छुट्टे\s*पैसे\s*नहीं|नकद\s*नहीं|पैसे\s*नहीं|प्रीपेड|यूपीआई)/i.test(text)) return true;
@@ -112,9 +117,23 @@ function isNotOrdered(text) {
   return false;
 }
 
+// "cancel mat karo", "do not cancel", "I did not refuse" mean the customer WANTS the parcel.
+const NEGATED_CANCEL = [
+  /\b(don'?t|do\s*not|never|did\s*not|didn'?t|not)\s+(want\s+to\s+)?(cancel|return|refuse|send\s+(it\s+)?back)\w*/g,
+  /\b(cancel|cancl|return|wapas|refuse)\s*(mat|na|nahi|nahin)\b(\s*(karo|karna|karein|kijiye|kiya|bhejo))?/g,
+  /\b(mat|nahi|nahin)\s+(cancel|return)\b(\s*(karo|karna|karein|kiya))?/g,
+  /(रद्द|कैंसल|वापस|मना)\s*(मत|न|नहीं)(\s*(करो|करें|करना|कीजिए|किया|भेजें|भेजो))?/g,
+  /(வேண்டாம்\s*என்று\s*(நான்\s*)?சொல்லவில்லை|ரத்து\s*செய்ய\s*வேண்டாம்|ரத்து\s*செய்யாதீர்கள்|திரும்ப\s*அனுப்ப\s*வேண்டாம்)/g,
+];
+
+function stripNegatedCancel(text) {
+  return NEGATED_CANCEL.reduce((s, re) => s.replace(re, ' '), String(text || '').toLowerCase());
+}
+
 function isRtoRequest(text) {
-  const lower = String(text || '').toLowerCase();
   if (isNotOrdered(text)) return true;
+  const lower = stripNegatedCancel(text);
+  text = lower;
   if (/(cancel|cancl|return|rto|refuse|don'?t\s*want|do\s*not\s*want|no\s*longer\s*need|take\s*it\s*back|send\s*back|ab\s*nahi\s*chahiye|nahi\s*chahiye|nhi\s*chahiye|wapas\s*le\s*jao|waps\s*le\s*jao|wapas\s*bhej|cancel\s*kar|vendam)/i.test(lower)) {
     return true;
   }
@@ -283,11 +302,12 @@ function parseCustomerTurn(text, { currentLang = 'en', defaultCity = '', pending
     if (isConfirmNo(text)) return { intent: 'confirm_no', language };
   }
 
-  if (isOffTopic(text)) return { intent: 'redirect', language };
+  const asksDelivery = /(deliver|send it|\bbhej|aa jao|aana\b|le aao|भेज|आ जा|அனுப்ப)/i.test(text) && !/\?\s*$/.test(text);
+  if (isOffTopic(text) && !asksDelivery && !/\b[1-9]\d{5}\b/.test(text)) return { intent: 'redirect', language };
   if (isPrepaidRequest(text)) return { intent: 'prepaid', language };
 
   // Check address BEFORE generic refusal/reattempt when address details are clearly present
-  if (isAddressIntent(text)) {
+  if (isAddressIntent(text) || /\b[1-9]\d{5}\b/.test(text)) {
     const addr = extractAddressLocally(text, defaultCity);
     if (addr && (addr.pincode || addr.line1.length >= 6)) {
       return { intent: 'address_update', language, address: addr };

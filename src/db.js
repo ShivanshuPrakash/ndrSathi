@@ -268,15 +268,22 @@ function makeDb(dbPath) {
     );
   }
 
-  function isOptedOut(phone) {
-    if (!phone) return false;
+  // Eval chats are scoped to their sandbox key: each key is a separate copy of the same customers.
+  function optOutId(phone, scope) {
     const normalized = normalizePhone(phone);
+    if (!scope || !normalized) return normalized;
+    return `${crypto.createHash('sha256').update(scope).digest('hex').slice(0, 8)}:${normalized}`;
+  }
+
+  function isOptedOut(phone, scope = null) {
+    if (!phone) return false;
+    const normalized = optOutId(phone, scope);
     const row = db.prepare('SELECT phone FROM opt_outs WHERE phone = ?').get(normalized);
     return Boolean(row);
   }
 
-  function recordOptOut(phone, awb, sourceNdrId, reason = 'customer_stop') {
-    const normalized = normalizePhone(phone);
+  function recordOptOut(phone, awb, sourceNdrId, reason = 'customer_stop', scope = null) {
+    const normalized = optOutId(phone, scope);
     if (!normalized) return;
     db.prepare(`
       INSERT OR IGNORE INTO opt_outs (phone, awb, source_ndr_id, reason, created_at)
@@ -369,10 +376,24 @@ function makeDb(dbPath) {
     return getOrCreateBrandSettings(brand);
   }
 
+  // A retry reuses its key. Going back to an earlier choice (A -> B -> A) is a NEW write:
+  // count how many times a different value succeeded before the latest run of this value.
+  function revisionFor(ndrId, action, payload) {
+    const rows = db.prepare("SELECT payload_json FROM idempotency_keys WHERE ndr_id = ? AND action = ? AND status = 'succeeded' ORDER BY rowid").all(ndrId, action);
+    const mine = JSON.stringify(payload);
+    let changes = 0;
+    let last = null;
+    for (const r of rows) {
+      if (r.payload_json !== last) changes++;
+      last = r.payload_json;
+    }
+    return last === null || last === mine ? Math.max(0, changes - 1) : changes;
+  }
+
   function createIdempotencyKey({ ndrId, awb, action, payload }) {
     const hash = crypto
       .createHash('sha256')
-      .update(JSON.stringify({ ndrId, action, payload }))
+      .update(JSON.stringify({ ndrId, action, payload, revision: revisionFor(ndrId, action, payload) }))
       .digest('hex')
       .slice(0, 16);
     const key = `${ndrId}:${action}:${hash}`;

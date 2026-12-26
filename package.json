@@ -4,7 +4,7 @@
   "description": "AI-powered COD NDR rescue agent for Dellivery TMS with WhatsApp-style chat, reliable TMS client, PII masking, and Ops Console.",
   "main": "src/server.js",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node src/server.js",

@@ -24,4 +24,6 @@ services:
       - key: ENABLE_EVAL_HOOKS
         value: "true"
       - key: ENABLE_BACKGROUND_POLLING
-        value: "false"
+        value: "true"
+      - key: NODE_VERSION
+        value: "24"

@@ -100,3 +100,11 @@ Because the Dellivery TMS sandbox API has no fields for them, these are stored o
 ## Documentation
 - [Discovery](docs/discovery.md)
 - [Decisions & Trade-offs](docs/decisions.md)
+
+## Behaviour notes
+
+- One automatic reminder after the brand's delay (default 30 minutes, not during quiet hours), then the chat moves to the ops team. Eval chats are excluded.
+- Polling reads up to `TMS_POLL_MAX_PAGES` pages and leaves part of the rate limit free for live chats.
+- `GEMINI_MODEL` defaults to `gemini-3.8-flash`. It is used only when the rules are unsure. Messages that look like addresses are never sent to it.
+- If `WEBHOOK_SECRET` is set, call the webhook with `?secret=...` or the `x-webhook-secret` header.
+- Known limits: SQLite is lost on restarts of free hosting; voice input depends on the browser's speech service, which receives the audio, so use test data only.

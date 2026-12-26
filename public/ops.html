@@ -5,86 +5,114 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>NDR Saathi — Ops Console</title>
   <style>
-    :root { --bg:#0b1116; --panel:#121b22; --card:#17222b; --line:#24333f; --text:#e6edf3; --muted:#8b9bb0; --accent:#00a884; --warn:#f59e0b; --danger:#ef4444; --info:#38bdf8; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
-    .hidden { display:none !important; }
-    .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; }
-    .login-box { width:100%; max-width:360px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:28px; }
-    .login-box h1 { margin:0 0 6px; font-size:22px; }
-    .login-box p { margin:0 0 18px; color:var(--muted); font-size:13px; }
-    input, select, button, textarea { font-family:inherit; }
-    .field { margin-bottom:12px; }
-    .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
-    .field input, .field select, .field textarea { width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:13px; }
-    button { cursor:pointer; border:none; border-radius:8px; padding:8px 13px; font-size:13px; font-weight:600; }
-    .btn-primary { background:var(--accent); color:#05261e; }
-    .btn-secondary { background:var(--card); color:var(--text); border:1px solid var(--line); }
-    .btn-warn { background:#4a3306; color:#fbbf24; border:1px solid #78500b; }
-    .btn-danger { background:#471414; color:#fca5a5; border:1px solid #7f1d1d; }
-    header.topbar { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:var(--panel); border-bottom:1px solid var(--line); gap:12px; flex-wrap:wrap; }
-    .brand-title { font-weight:700; font-size:16px; display:flex; align-items:center; gap:8px; }
-    .tabs { display:flex; gap:6px; flex-wrap:wrap; }
-    .tab { background:transparent; color:var(--muted); border:1px solid transparent; padding:6px 12px; }
-    .tab.active { background:var(--card); color:var(--text); border-color:var(--line); }
-    main { padding:16px 18px; max-width:1440px; margin:0 auto; }
-    .metrics { display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:16px; }
-    .mcard { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-    .mval { font-size:24px; font-weight:700; margin:4px 0; }
-    .mlabel { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.4px; }
-    .mdef { font-size:11px; color:#6e8096; line-height:1.3; margin-top:4px; }
-    .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center; }
-    .filters select, .filters input { background:var(--panel); border:1px solid var(--line); color:var(--text); padding:7px 10px; border-radius:8px; font-size:13px; }
-    .split { display:grid; grid-template-columns: 360px 1fr; gap:14px; min-height:540px; }
-    @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
-    .list { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow-y:auto; max-height:680px; }
-    .item { padding:11px 13px; border-bottom:1px solid var(--line); cursor:pointer; }
-    .item:hover, .item.active { background:var(--card); }
-    .item-top { display:flex; justify-content:space-between; font-size:13px; font-weight:600; margin-bottom:3px; }
-    .item-sub { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; }
-    .pill { display:inline-block; font-size:10px; padding:2px 6px; border-radius:999px; font-weight:600; background:#24333f; color:#cbd5e1; }
-    .pill.attn { background:#4a3306; color:#fbbf24; }
-    .pill.saved { background:#063e34; color:#53f2c4; }
-    .pill.rto { background:#471414; color:#fca5a5; }
-    .pill.newmsg { background:#064e3b; color:#6ee7b7; border:1px solid #10b981; }
-    .pill.local { background:#1e293b; color:#93c5fd; border:1px dashed #3b82f6; }
-    .detail { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:12px; }
-    .detail-hdr { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); padding-bottom:10px; }
-    .detail-cols { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
-    @media (max-width: 1100px) { .detail-cols { grid-template-columns: 1fr; } }
-    .chat-box, .tl-box { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:360px; overflow-y:auto; }
-    .msg { padding:7px 10px; border-radius:8px; margin-bottom:6px; font-size:13px; white-space:pre-wrap; }
-    .msg.customer { background:#0f3d33; margin-left:15%; }
-    .msg.bot { background:#1c2a35; margin-right:15%; }
-    .msg.operator { background:#2a3552; margin-right:15%; }
-    .tl-row { padding:6px 0; border-bottom:1px solid #1b2731; font-size:12px; }
-    table { width:100%; border-collapse:collapse; font-size:13px; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
-    th { color:var(--muted); font-size:11px; text-transform:uppercase; }
-    .muted { color:var(--muted); }
-  </style>
+  :root { --bg:#f4f6fa; --panel:#fff; --card:#f8fafc; --line:#e3e8ef; --text:#14213d; --muted:#64748b; --accent:#f97316; --accent-d:#c2560c; --navy:#14213d; --ok:#0f7b55; --okbg:#e3f6ee; --warnbg:#fff4e0; --warn:#9a5b00; --badbg:#fdecec; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+  .hidden { display:none !important; }
+  input, select, button, textarea { font-family:inherit; color:var(--text); }
+  :focus-visible { outline:3px solid #fdba74; outline-offset:1px; }
+  button { cursor:pointer; border:1px solid transparent; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:600; transition:filter .15s, background .15s; }
+  button:hover { filter:brightness(.96); }
+  .btn-primary { background:var(--accent-d); color:#fff; }
+  .btn-secondary { background:#fff; border-color:var(--line); }
+  .btn-warn { background:var(--navy); color:#fff; }
+  .btn-danger { background:#fff; color:var(--bad); border-color:#f3c4c0; }
+  .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--navy); }
+  .login-box { width:100%; max-width:370px; background:#fff; border-radius:16px; padding:32px; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  .login-box h1 { margin:14px 0 6px; font-size:22px; }
+  .login-box p { margin:0 0 20px; color:var(--muted); font-size:13px; line-height:1.5; }
+  .field { margin-bottom:12px; }
+  .field label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:5px; }
+  .field input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; font-size:14px; }
+  header.topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:10px 24px; background:var(--navy); color:#fff; }
+  .brand-title { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; }
+  .brand-title small { display:block; font-size:11px; font-weight:500; color:#aab6cf; }
+  header .pill { background:#263556; color:#cdd7ee; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; }
+  .tab { background:transparent; color:#aab6cf; }
+  .tab.active { background:#fff; color:var(--navy); }
+  header #pollBtn { background:var(--accent-d); border-color:transparent; color:#fff; }
+  header #logoutBtn { background:transparent; border-color:#3a4a70; color:#cdd7ee; }
+  details#demoTools { position:relative; }
+  details#demoTools summary { cursor:pointer; font-size:13px; color:#aab6cf; padding:8px; }
+  .demo-body { position:absolute; right:0; top:100%; z-index:5; display:flex; gap:6px; white-space:nowrap; background:#fff; color:var(--text); border:1px solid var(--line); border-radius:12px; padding:10px; box-shadow:0 12px 30px rgba(20,33,61,.18); }
+  .demo-body select { border:1px solid var(--line); border-radius:8px; padding:7px 10px; font-size:13px; background:#fff; }
+  main { padding:22px 24px; max-width:1440px; margin:0 auto; }
+  .metrics { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:14px; margin-bottom:14px; }
+  .mcard { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; box-shadow:0 1px 2px rgba(20,33,61,.05); }
+  #metricsStrip .mcard { border-top:3px solid var(--accent); }
+  #metricsStrip .mcard:nth-child(3) { border-top-color:var(--ok); }
+  .mval { font-size:28px; font-weight:700; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .mlabel { font-size:12px; font-weight:600; color:var(--muted); }
+  .mdef { font-size:12px; color:var(--muted); line-height:1.4; margin-top:6px; }
+  #moreMetrics { margin:0 0 16px; }
+  #moreMetrics summary { cursor:pointer; color:var(--muted); font-size:13px; font-weight:600; margin-bottom:10px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; align-items:center; }
+  .filters select, .filters input:not([type=checkbox]) { background:#fff; border:1px solid var(--line); padding:8px 12px; border-radius:8px; font-size:13px; }
+  .filters #fQ { flex:1 1 220px; max-width:320px; }
+  .split { display:grid; grid-template-columns:360px minmax(0,1fr); gap:16px; min-height:540px; }
+  .list, .detail { background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 1px 2px rgba(20,33,61,.05); }
+  .list { overflow-y:auto; max-height:720px; }
+  .item { padding:13px 15px; border-bottom:1px solid var(--line); border-left:3px solid transparent; cursor:pointer; }
+  .item:hover { background:var(--card); }
+  .item.active { background:#fff7ed; border-left-color:var(--accent); }
+  .item-top { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; font-weight:700; margin-bottom:5px; }
+  .item-sub { font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap:wrap; }
+  .pill { display:inline-block; font-size:11px; padding:3px 9px; border-radius:999px; font-weight:600; background:#eef2f7; color:#475569; white-space:nowrap; }
+  .pill.attn { background:var(--warnbg); color:var(--warn); }
+  .pill.saved { background:var(--okbg); color:var(--ok); }
+  .pill.rto { background:var(--badbg); color:var(--bad); }
+  .pill.newmsg { background:var(--accent-d); color:#fff; }
+  .pill.local { background:#fff; color:var(--muted); border:1px dashed #cbd5e1; }
+  .detail { padding:18px; display:flex; flex-direction:column; gap:14px; }
+  .detail-hdr { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--line); padding-bottom:14px; }
+  .detail-hdr a.pill { background:#fff1e6; color:var(--accent-d) !important; }
+  .detail-cols { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:16px; }
+  .chat-box, .tl-box { border:1px solid var(--line); border-radius:10px; padding:12px; max-height:400px; overflow-y:auto; }
+  .chat-box { background:#f6f1ea; }
+  .msg { width:fit-content; max-width:85%; padding:8px 12px; border-radius:12px; margin-bottom:8px; font-size:13px; line-height:1.45; white-space:pre-wrap; box-shadow:0 1px 1px rgba(20,33,61,.1); }
+  .msg strong { display:block; font-size:11px; color:var(--muted); margin-bottom:2px; }
+  .msg.bot { background:#fff; }
+  .msg.customer { background:#d9fdd3; margin-left:auto; }
+  .msg.operator { background:#e5edff; }
+  #opReplyText { border:1px solid var(--line) !important; background:#fff !important; color:var(--text) !important; }
+  .tl-row { position:relative; padding:0 0 14px 18px; font-size:12px; line-height:1.5; }
+  .tl-row::before { content:""; position:absolute; left:0; top:5px; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+  .tl-row::after { content:""; position:absolute; left:3.5px; top:15px; bottom:1px; width:1px; background:var(--line); }
+  .tl-row:last-child::after { display:none; }
+  table { width:100%; border-collapse:collapse; font-size:13px; background:#fff; border:1px solid var(--line); }
+  th, td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-size:12px; background:var(--card); }
+  .muted { color:var(--muted); }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--navy); color:#fff; padding:11px 18px; border-radius:10px; font-size:13px; z-index:10; max-width:90%; }
+  @media (max-width:1100px) { .detail-cols { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width:900px) { .split { grid-template-columns:minmax(0,1fr); } .list { max-height:320px; } }
+  @media (max-width:700px) { main { padding:12px; } header.topbar { padding:10px 12px; } .metrics { grid-template-columns:repeat(2, minmax(0,1fr)); } .demo-body { left:0; right:auto; flex-wrap:wrap; white-space:normal; width:260px; } }
+</style>
 </head>
 <body>
   <div id="loginView" class="login-wrap">
     <form class="login-box" id="loginForm">
-      <h1>NDR Saathi Ops</h1>
-      <p>Sign in to monitor rescue conversations, intervene, and inspect TMS write-backs.</p>
+      <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f97316"/><path d="M16 7l8 4.2v9.6L16 25l-8-4.2v-9.6z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 11.5L16 15.5l7.5-4M16 15.5V24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+      <h1>NDR Saathi</h1>
+      <p>Sign in to follow failed deliveries and help customers.</p>
       <div class="field"><label>Username</label><input id="lu" value="admin" required /></div>
       <div class="field"><label>Password</label><input id="lp" type="password" required /></div>
       <button class="btn-primary" style="width:100%;" type="submit">Sign In</button>
-      <div id="loginErr" style="color:#fca5a5; font-size:12px; margin-top:10px;"></div>
+      <div id="loginErr" style="color:#b42318; font-size:12px; margin-top:10px;"></div>
     </form>
   </div>
 
   <div id="appView" class="hidden">
     <header class="topbar">
-      <div class="brand-title">📦 NDR Saathi Ops Console <span class="pill saved" id="userBadge">admin</span></div>
+      <div class="brand-title"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f97316"/><path d="M16 7l8 4.2v9.6L16 25l-8-4.2v-9.6z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M8.5 11.5L16 15.5l7.5-4M16 15.5V24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><div>NDR Saathi<small>Failed delivery rescue desk</small></div> <span class="pill" id="userBadge">admin</span></div>
       <div class="tabs">
-        <button class="tab active" data-tab="live">Live Queue</button>
-        <button class="tab" data-tab="wrong">Wrong Reschedules</button>
+        <button class="tab active" data-tab="live">Live chats</button>
+        <button class="tab" data-tab="wrong">Wrong bookings</button>
         <button class="tab" data-tab="brands">Brand Settings</button>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <details id="demoTools"><summary title="Only for testing and demos">Demo tools</summary><div class="demo-body">
         <select id="seedReason" style="background:var(--card); color:var(--text); border:1px solid var(--line); padding:7px 10px; border-radius:8px; font-size:13px;">
           <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
           <option value="ADDRESS_ISSUE">Address issue</option>
@@ -92,33 +120,36 @@
           <option value="CUSTOMER_REFUSED">Customer refused</option>
           <option value="COD_NOT_READY">Cash not ready</option>
         </select>
-        <button class="btn-secondary" id="seedBtn">Add demo order</button>
-        <button class="btn-secondary" id="pollBtn">Fetch new orders</button>
+        <button class="btn-secondary" id="seedBtn" title="Create a test failed delivery">Add demo order</button>
+        </div></details>
+        <button class="btn-secondary" id="pollBtn" title="Check the delivery system for new failed deliveries now">Fetch new orders</button>
         <button class="btn-danger" id="logoutBtn">Logout</button>
       </div>
     </header>
 
     <main>
       <div class="metrics" id="metricsStrip"></div>
+      <details id="moreMetrics"><summary>More numbers</summary><div class="metrics" id="metricsMore"></div></details>
+      <div id="toast" class="hidden" role="status"></div>
 
       <section id="tabLive">
         <div class="filters">
           <input id="fQ" placeholder="Search AWB, NDR ID, brand…" />
           <select id="fStatus">
             <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="saved_awaiting_delivery">Saved, awaiting delivery</option>
-            <option value="needs_attention">Needs attention</option>
-            <option value="closed_rto">Closed RTO</option>
-            <option value="closed">Closed (Opt-out)</option>
+            <option value="active">Waiting for customer</option>
+            <option value="saved_awaiting_delivery">Booked, waiting for delivery</option>
+            <option value="needs_attention">Needs a person</option>
+            <option value="closed_rto">Returning to seller</option>
+            <option value="closed">Customer opted out</option>
           </select>
           <select id="fReason">
             <option value="">All reasons</option>
-            <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
-            <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
-            <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
-            <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
-            <option value="COD_NOT_READY">COD_NOT_READY</option>
+            <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+            <option value="ADDRESS_ISSUE">Address problem</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">Wants it later</option>
+            <option value="CUSTOMER_REFUSED">Customer refused</option>
+            <option value="COD_NOT_READY">Cash not ready</option>
           </select>
           <select id="fLang">
             <option value="">All languages</option>
@@ -128,7 +159,7 @@
             <option value="ta">Tamil</option>
           </select>
           <label style="font-size:13px; display:flex; align-items:center; gap:5px;">
-            <input type="checkbox" id="fAttn" /> Needs attention only
+            <input type="checkbox" id="fAttn" /> Needs a person only
           </label>
           <button class="btn-secondary" id="refreshBtn">Refresh</button>
         </div>
@@ -165,6 +196,19 @@
     let lastRenderedMsgKey = '';
     let lastRenderedTlKey = '';
     let livePollTimer = null;
+
+    const REASONS = { CUSTOMER_NOT_REACHABLE:'Customer unreachable', ADDRESS_ISSUE:'Address problem', FUTURE_DELIVERY_REQUESTED:'Wants it later', CUSTOMER_REFUSED:'Customer refused', COD_NOT_READY:'Cash not ready' };
+    const STATUSES = { active:'Waiting for customer', saved_awaiting_delivery:'Booked, waiting for delivery', needs_attention:'Needs a person', closed_rto:'Returning to seller', closed:'Customer opted out' };
+    const LANGS = { en:'English', hi:'Hindi', hinglish:'Hinglish', ta:'Tamil' };
+    const SENDERS = { bot:'Bot', customer:'Customer', operator:'Team' };
+    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', NO_REPLY_HANDOFF:'No reply, sent to team' };
+    const eventName = (t) => EVENTS[t] || t.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+    let toastTimer;
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.classList.remove('hidden');
+      clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
 
     function formatSlotDate(dateStr, slot) {
       if (!dateStr) return '';
@@ -228,18 +272,20 @@
     async function loadMetrics() {
       const m = await api('/api/ops/metrics');
       const defs = m.definitions || {};
-      const cards = [
+      const main = [
         ['Contacted', m.contacted, defs.contacted],
         ['Resolved', m.resolved, defs.resolved],
-        ['Saved (Awaiting Delivery)', m.saved_awaiting_delivery, defs.saved_awaiting_delivery],
         ['Rescued %', m.rescued_pct + '%', defs.rescued_pct],
-        ['Needs Attention', m.needs_attention, 'No reply, unclear, abuse, or failed TMS write.'],
-        ['Median Time to Resolve', m.median_time_to_resolve_min != null ? m.median_time_to_resolve_min + ' min' : '—', defs.median_time_to_resolve_min],
-        ['Cost / Rescued', m.cost_per_rescued_inr != null ? 'Rs ' + m.cost_per_rescued_inr : '—', defs.cost_per_rescued_inr],
+        ['Typical time to resolve', m.median_time_to_resolve_min != null ? m.median_time_to_resolve_min + ' min' : '—', defs.median_time_to_resolve_min],
       ];
-      document.getElementById('metricsStrip').innerHTML = cards.map(([l, v, d]) =>
-        `<div class="mcard"><div class="mlabel">${esc(l)}</div><div class="mval">${esc(v)}</div><div class="mdef">${esc(d)}</div></div>`
-      ).join('');
+      const more = [
+        ['Booked, waiting for delivery', m.saved_awaiting_delivery, defs.saved_awaiting_delivery],
+        ['Needs a person', m.needs_attention, 'No reply, unclear, abuse, or failed update.'],
+        ['Cost per rescue (estimate)', m.cost_per_rescued_inr != null ? '₹' + m.cost_per_rescued_inr : '—', defs.cost_per_rescued_inr],
+      ];
+      const card = ([l, v, d]) => `<div class="mcard" title="${esc(d)}"><div class="mlabel">${esc(l)}</div><div class="mval">${esc(v)}</div></div>`;
+      document.getElementById('metricsStrip').innerHTML = main.map(card).join('');
+      document.getElementById('metricsMore').innerHTML = more.map(([l, v, d]) => `<div class="mcard"><div class="mlabel">${esc(l)}</div><div class="mval">${esc(v)}</div><div class="mdef">${esc(d)}</div></div>`).join('');
     }
 
     async function loadList() {
@@ -259,7 +305,7 @@
       const list = data.conversations || [];
       const el = document.getElementById('convList');
       if (!list.length) {
-        el.innerHTML = '<div style="padding:18px;" class="muted">No conversations yet. Click "+ Seed Demo NDR" or "Poll TMS Now".</div>';
+        el.innerHTML = '<div style="padding:18px;" class="muted">No chats here yet. Click "Fetch new orders", or use Demo tools.</div>';
         return;
       }
       el.innerHTML = list.map(c => {
@@ -273,8 +319,8 @@
         }
         const hasNewCustomerMsg = c.last_message_sender === 'customer' && (c.last_message_id || 0) > (seenMessageIds.get(c.conversation_id) || 0);
         return `<div class="item ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
-          <div class="item-top"><span>${esc(c.awb)}</span><span style="display:flex; gap:4px;">${hasNewCustomerMsg ? '<span class="pill newmsg">new message</span>' : ''}<span class="pill ${pillCls}">${esc(c.status)}</span></span></div>
-          <div class="item-sub"><span>${esc(c.brand)}</span>·<span>${esc(c.reason_code)}</span>·<span>${esc(c.language || 'auto')}</span>${c.human_takeover ? '<span class="pill attn">TAKEOVER</span>' : ''}</div>
+          <div class="item-top"><span>${esc(c.awb)}</span><span style="display:flex; gap:4px;">${hasNewCustomerMsg ? '<span class="pill newmsg">new message</span>' : ''}<span class="pill ${pillCls}">${esc(STATUSES[c.status] || c.status)}</span></span></div>
+          <div class="item-sub"><span>${esc(c.brand)}</span>·<span>${esc(REASONS[c.reason_code] || c.reason_code)}</span>·<span>${esc(LANGS[c.language] || 'Language not known')}</span>${c.human_takeover ? '<span class="pill attn">Person handling</span>' : ''}</div>
         </div>`;
       }).join('');
       el.querySelectorAll('.item').forEach(row => row.addEventListener('click', () => loadDetail(row.dataset.id)));
@@ -307,12 +353,12 @@
         const tlBox = document.getElementById('tlBox');
         const hdrMeta = document.getElementById('detailMeta');
         if (hdrMeta) {
-          hdrMeta.textContent = `NDR: ${c.ndr_id} · ${c.reason_code} · Lang: ${c.language || 'auto'} · TMS: ${s.tms_status || 'NDR'}${s.next_attempt ? ' · Next: ' + formatSlotDate(s.next_attempt.date, s.next_attempt.slot) : ''}`;
+          hdrMeta.textContent = `${REASONS[c.reason_code] || c.reason_code} · ${STATUSES[c.status] || c.status} · ${LANGS[c.language] || 'Language not known'}${s.next_attempt ? ' · Next: ' + formatSlotDate(s.next_attempt.date, s.next_attempt.slot) : ''}`;
         }
         if (msgKey !== lastRenderedMsgKey) {
           const stick = isNearBottom(chatBox);
           chatBox.innerHTML = msgs.map(m =>
-            `<div class="msg ${esc(m.sender)}"><strong>${esc(m.sender)}:</strong> ${esc(m.text)}</div>`
+            `<div class="msg ${esc(m.sender)}"><strong>${esc(SENDERS[m.sender] || m.sender)}</strong>${esc(m.text)}</div>`
           ).join('');
           if (stick) chatBox.scrollTop = chatBox.scrollHeight;
           lastRenderedMsgKey = msgKey;
@@ -321,8 +367,8 @@
           const stickTl = isNearBottom(tlBox);
           tlBox.innerHTML = tl.map(t =>
             `<div class="tl-row">
-              <div><strong>${esc(t.event_type)}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">not sent to courier</span>'}</div>
-              <div class="muted">${esc(t.detail)} · ${esc(new Date(t.created_at).toLocaleString())}</div>
+              <div><strong>${esc(eventName(t.event_type))}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">our record only</span>'}</div>
+              <div class="muted">${esc(String(t.detail || '').replace(/[A-Z]+(_[A-Z]+)+/g, (c) => REASONS[c] || c))} · ${esc(new Date(t.created_at).toLocaleString())}</div>
             </div>`
           ).join('');
           if (stickTl) tlBox.scrollTop = tlBox.scrollHeight;
@@ -352,26 +398,26 @@
         <div class="detail-hdr">
           <div>
             <div style="font-size:16px; font-weight:700;">${esc(c.awb)} · ${esc(c.brand)}</div>
-            <div id="detailMeta" class="muted" style="font-size:12px;">NDR: ${esc(c.ndr_id)} · ${esc(c.reason_code)} · Lang: ${esc(c.language || 'auto')} · TMS: ${esc(s.tms_status || 'NDR')}${s.next_attempt ? ' · Next: ' + esc(formatSlotDate(s.next_attempt.date, s.next_attempt.slot)) : ''}</div>
+            <div id="detailMeta" class="muted" style="font-size:12px;">${esc(REASONS[c.reason_code] || c.reason_code)} · ${esc(STATUSES[c.status] || c.status)} · ${esc(LANGS[c.language] || 'Language not known')}${s.next_attempt ? ' · Next: ' + esc(formatSlotDate(s.next_attempt.date, s.next_attempt.slot)) : ''}</div>
             <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap;">
-              <a class="pill" style="text-decoration:none; color:#53f2c4;" href="${esc(d.chat_url)}" target="_blank">Open Customer Chat ↗</a>
+              <a class="pill" style="text-decoration:none;" href="${esc(d.chat_url)}" target="_blank">Open Customer Chat ↗</a>
               ${localBadges.join('')}
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             ${c.human_takeover
-              ? `<button class="btn-primary" id="relBtn">Return to bot</button>`
-              : `<button class="btn-warn" id="takeBtn">Take over chat</button>`}
-            <button class="btn-secondary" id="remBtn">Send follow-up</button>
-            <button class="btn-secondary" id="ddBtn">Morning delivery reminder</button>
-            <button class="btn-secondary" id="vcBtn">Log simulated call</button>
+              ? `<button class="btn-primary" id="relBtn" title="Let the bot reply again">Give back to bot</button>`
+              : `<button class="btn-warn" id="takeBtn" title="Stop the bot and reply yourself">Take over chat</button>`}
+            <button class="btn-secondary" id="remBtn" title="Send the reminder now. If already reminded, move to Needs a person">Send reminder now</button>
+            <button class="btn-secondary" id="ddBtn" title="Tell a booked customer the delivery is today">Send delivery-day reminder</button>
+            <button class="btn-secondary" id="vcBtn" title="Demo only: records a call, no phone call is made">Simulate call (demo)</button>
           </div>
         </div>
         <div class="detail-cols">
           <div>
             <div class="mlabel" style="margin-bottom:6px;">Conversation</div>
             <div class="chat-box" id="chatBox">${msgs.map(m =>
-              `<div class="msg ${esc(m.sender)}"><strong>${esc(m.sender)}:</strong> ${esc(m.text)}</div>`
+              `<div class="msg ${esc(m.sender)}"><strong>${esc(SENDERS[m.sender] || m.sender)}</strong>${esc(m.text)}</div>`
             ).join('')}</div>
             <form id="opReplyForm" style="display:flex; gap:6px; margin-top:8px;">
               <input id="opReplyText" placeholder="Send operator reply…" style="flex:1; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text);" />
@@ -379,15 +425,15 @@
             </form>
           </div>
           <div>
-            <div class="mlabel" style="margin-bottom:6px;">Timeline (TMS Calls &amp; Events)</div>
+            <div class="mlabel" style="margin-bottom:6px;">History</div>
             <div class="tl-box" id="tlBox">${tl.map(t =>
               `<div class="tl-row">
-                <div><strong>${esc(t.event_type)}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">not sent to courier</span>'}</div>
-                <div class="muted">${esc(t.detail)} · ${esc(new Date(t.created_at).toLocaleString())}</div>
+                <div><strong>${esc(eventName(t.event_type))}</strong> ${t.sent_to_courier ? '' : '<span class="pill local">our record only</span>'}</div>
+                <div class="muted">${esc(String(t.detail || '').replace(/[A-Z]+(_[A-Z]+)+/g, (c) => REASONS[c] || c))} · ${esc(new Date(t.created_at).toLocaleString())}</div>
               </div>`
             ).join('')}</div>
             <div style="margin-top:8px;">
-              <button class="btn-danger" id="flagWrongBtn">Report wrong date/slot</button>
+              <button class="btn-danger" id="flagWrongBtn" title="Record a booking the bot got wrong, for review">Report wrong booking</button>
             </div>
           </div>
         </div>
@@ -401,7 +447,7 @@
       const relBtn = document.getElementById('relBtn');
       if (relBtn) relBtn.onclick = async () => { await api(`/api/ops/conversations/${id}/release`, { method:'POST' }); loadDetail(id); loadList(); };
       document.getElementById('remBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/remind`, { method:'POST' }); loadDetail(id); loadMetrics(); };
-      document.getElementById('ddBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); loadDetail(id); };
+      document.getElementById('ddBtn').onclick = async () => { const r = await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); toast(r.sent ? 'Reminder sent.' : 'Not sent: only for booked deliveries, once.'); loadDetail(id); };
       document.getElementById('vcBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/simulate-voice-call`, { method:'POST' }); loadDetail(id); loadMetrics(); };
       document.getElementById('opReplyForm').onsubmit = async (e) => {
         e.preventDefault();
@@ -419,7 +465,7 @@
           method:'POST',
           body: JSON.stringify({ customer_said, agent_understood, written_to_tms }),
         });
-        alert('Logged in Wrong Reschedules tab.');
+        toast('Saved in the Wrong bookings tab.');
       };
     }
 
@@ -447,7 +493,7 @@
     document.getElementById('refreshBtn').onclick = () => { loadMetrics(); loadList(); };
     document.getElementById('pollBtn').onclick = async () => {
       const r = await api('/api/ops/poll-now', { method:'POST', body: JSON.stringify({ maxPages: 1 }) });
-      alert('Poll result: ' + JSON.stringify(r));
+      toast(r.error ? 'Could not reach the delivery system. Try again.' : r.skipped ? 'Already checking, please wait.' : `Checked ${r.ingested} orders, ${r.created} new.`);
       loadMetrics(); loadList();
     };
     document.getElementById('seedBtn').onclick = async () => {

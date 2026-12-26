@@ -11,6 +11,7 @@ const logger = require('./logger');
 const { makeDb } = require('./db');
 const { TmsClient } = require('./tmsClient');
 const { createOrchestrator } = require('./orchestrator');
+const { suggestionsFor } = require('./suggestions');
 
 const PUBLIC_DIR = path.join(process.cwd(), 'public');
 
@@ -239,7 +240,7 @@ function createApp(overrides = {}) {
   }
 
   let pollInFlight = false;
-  async function runPollCycle(apiKey = null, maxPages = 2) {
+  async function runPollCycle(apiKey = null, maxPages = config.tmsPollMaxPages) {
     if (pollInFlight) return { skipped: true, reason: 'already_polling' };
     if (!apiKey && !config.tmsApiKey) return { skipped: true, reason: 'no_api_key' };
     pollInFlight = true;
@@ -284,6 +285,9 @@ function createApp(overrides = {}) {
 
       // ---- TMS Webhook Receiver ----
       if (method === 'POST' && pathname === '/api/webhooks/ndr') {
+        if (config.webhookSecret && (parsedUrl.searchParams.get('secret') || req.headers['x-webhook-secret']) !== config.webhookSecret) {
+          return sendJson(res, 401, { error: 'Invalid webhook secret' });
+        }
         const body = await readJsonBody(req);
         const ev = body.data || body.ndr || body;
         if (!ev || !ev.ndr_id || !ev.awb) {
@@ -316,9 +320,11 @@ function createApp(overrides = {}) {
         const out = orchestrator.ingestNdrEvent(ndrEv, 'eval', {
           evalMode: true,
           evalTmsKey: tms_api_key,
-          ignoreOptOut: true,
         });
         const conv = out.conversation;
+        if (!conv) {
+          return sendJson(res, 409, { error: 'Customer has opted out; no conversation started' });
+        }
         const msgs = db.getMessages(conv.conversation_id).filter((m) => m.sender === 'bot');
         return sendJson(res, 200, {
           conversation_id: conv.conversation_id,
@@ -381,6 +387,8 @@ function createApp(overrides = {}) {
             payment_link: ndr ? ndr.tms_payment_link : null,
             next_attempt: ndr && ndr.tms_next_attempt_date ? { date: ndr.tms_next_attempt_date, slot: ndr.tms_next_attempt_slot } : null,
             human_takeover: Boolean(conv.human_takeover),
+            suggestions: suggestionsFor(conv),
+            location: conv.location_json ? JSON.parse(conv.location_json) : null,
             messages: msgs,
           });
         }
@@ -396,6 +404,12 @@ function createApp(overrides = {}) {
             state: result.conversation?.state || conv.state,
             status: result.conversation?.status || conv.status,
           });
+        }
+
+        if (sub === 'location' && method === 'DELETE') {
+          db.updateConversation(convId, { location_json: null });
+          db.addTimeline({ ndrId: conv.ndr_id, awb: conv.awb, conversationId: convId, eventType: 'LOCATION_REMOVED', detail: 'Customer removed the location pin', sentToCourier: false });
+          return sendJson(res, 200, { ok: true });
         }
 
         if (sub === 'location' && method === 'POST') {
@@ -416,8 +430,14 @@ function createApp(overrides = {}) {
             sentToCourier: false,
             meta: loc,
           });
-          db.addMessage(convId, 'customer', `[Shared location pin: ${lat.toFixed(5)}, ${lng.toFixed(5)} — saved internally, not sent to courier]`);
-          db.addMessage(convId, 'bot', 'Thanks! I saved your location pin internally (not sent to courier). Please also share your written house/flat number, landmark, and 6-digit pincode so we can update the courier.');
+          const note = {
+            en: ['📍 Location sent', 'Location received. Please also type your house number, landmark and 6-digit pincode.'],
+            hi: ['📍 लोकेशन भेजी', 'लोकेशन मिल गई। कृपया घर नंबर, लैंडमार्क और 6 अंकों का पिनकोड भी लिखें।'],
+            hinglish: ['📍 Location bheji', 'Location mil gayi. Kripya house number, landmark aur 6-digit pincode bhi likhein.'],
+            ta: ['📍 இருப்பிடம் அனுப்பப்பட்டது', 'இருப்பிடம் கிடைத்தது. வீடு எண், அடையாளம் மற்றும் 6 இலக்க பின்கோடையும் அனுப்பவும்.'],
+          }[conv.language || 'en'];
+          db.addMessage(convId, 'customer', note[0]);
+          if (!conv.human_takeover) db.addMessage(convId, 'bot', note[1]);
           return sendJson(res, 200, { ok: true, location: loc });
         }
 
@@ -458,7 +478,7 @@ function createApp(overrides = {}) {
             res,
             200,
             { ok: true, username: body.username },
-            { 'Set-Cookie': `saathi_ops=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax` }
+            { 'Set-Cookie': `saathi_ops=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}` }
           );
         }
         return sendJson(res, 401, { error: 'Invalid credentials' });
@@ -719,7 +739,26 @@ function createApp(overrides = {}) {
     }
   });
 
-  return { server, db, tmsClient, orchestrator, runPollCycle };
+  // One reminder if the customer stays silent, then hand over to ops. Eval chats are excluded.
+  function runReminderCycle(now = new Date()) {
+    const rows = db.db.prepare(`
+      SELECT c.conversation_id, c.brand, c.first_message_at, c.last_reminder_at, c.reminder_count
+      FROM conversations c
+      WHERE c.status = 'active' AND c.state = 'OPEN' AND c.eval_mode = 0 AND c.human_takeover = 0
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.conversation_id AND m.sender != 'bot')
+      LIMIT 500
+    `).all();
+    let acted = 0;
+    for (const row of rows) {
+      const delayMs = db.getOrCreateBrandSettings(row.brand).reminder_delay_minutes * 60000;
+      const last = new Date(row.last_reminder_at || row.first_message_at || now).getTime();
+      if (now.getTime() - last < delayMs) continue;
+      if (!orchestrator.processNoReplyReminder(row.conversation_id, { now }).skipped) acted++;
+    }
+    return { acted };
+  }
+
+  return { server, db, tmsClient, orchestrator, runPollCycle, runReminderCycle };
 }
 
 if (require.main === module) {
@@ -737,12 +776,20 @@ if (require.main === module) {
     });
   });
 
+  setInterval(() => {
+    try {
+      app.runReminderCycle();
+    } catch (err) {
+      logger.error('Reminder cycle failed', { err: err.message });
+    }
+  }, 60_000);
+
   if (config.enableBackgroundPolling && config.tmsApiKey) {
     setTimeout(() => {
-      app.runPollCycle(null, 1).then((r) => logger.info('Initial TMS poll done', r));
+      app.runPollCycle(null).then((r) => logger.info('Initial TMS poll done', r));
     }, 3000);
     setInterval(() => {
-      app.runPollCycle(null, 1).then((r) => logger.info('Scheduled TMS poll done', r));
+      app.runPollCycle(null).then((r) => logger.info('Scheduled TMS poll done', r));
     }, config.tmsPollIntervalMs);
   }
 }

@@ -54,7 +54,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     if (!ndrRow) return null;
 
     // Never message opted-out customers again, including for later shipments
-    if (db.isOptedOut(ndrRow.customer_phone) && !opts.ignoreOptOut) {
+    if (db.isOptedOut(ndrRow.customer_phone, opts.evalTmsKey)) {
       if (inserted) {
         db.addTimeline({
           ndrId: ndrRow.ndr_id,
@@ -132,7 +132,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     }
 
     // If customer already opted out, send nothing more
-    if (conv.state === 'OPTED_OUT' || db.isOptedOut(ndr.customer_phone)) {
+    if (conv.state === 'OPTED_OUT' || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) {
       return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
     }
 
@@ -187,9 +187,15 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       outgoing.push(safeBotSend({ ...conv, language: lang }, text, meta));
     };
 
+    // After a booking is done, "ok thanks" must not reopen the case or push it to ops
+    if (!pending && conv.state === 'RESOLVED' && (effectiveIntent === 'unclear' || effectiveIntent === 'confirm_yes')) {
+      reply(templates.alreadyDone({ lang }), { action: 'ack' });
+      return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+    }
+
     // 1. STOP / Opt-out — ACT IMMEDIATELY without asking for confirmation
     if (effectiveIntent === 'opt_out') {
-      db.recordOptOut(ndr.customer_phone, ndr.awb, ndr.ndr_id, 'customer_stop');
+      db.recordOptOut(ndr.customer_phone, ndr.awb, ndr.ndr_id, 'customer_stop', conv.eval_tms_key);
       let writeOk = true;
       try {
         await tmsClient.optOut({
@@ -211,6 +217,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         attention_reason: writeOk ? null : 'tms_write_failed',
         resolved_at: db.nowIso(),
       });
+      db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: 'CUSTOMER_OPTED_OUT', detail: 'Customer sent STOP; no more messages', sentToCourier: writeOk });
       reply(templates.optOutDone({ lang }), { action: 'opt_out' });
       return { messages: outgoing, outcome: 'opt_out', conversation: db.getConversationById(conversationId) };
     }
@@ -263,7 +270,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         state: 'OPEN',
         pending_action_json: null,
       });
-      reply(templates.askAgainUnclear({ lang }), { action: 'confirm_no' });
+      reply(templates.askNewChoice({ lang }), { action: 'confirm_no' });
       return { messages: outgoing, conversation: db.getConversationById(conversationId) };
     }
 
@@ -387,6 +394,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         reply(
           templates.askAddressAgain({
             lang,
+            haveAddress: Boolean(addr.line1),
             reason: !pinInfo || pinInfo.valid === false ? 'invalid_pincode' : 'unserviceable',
             pincode: addr.pincode,
           }),
@@ -554,6 +562,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       slot: chosenSlot,
       note: isChange ? 'Customer requested change' : 'Rescheduled via NDR Saathi',
       backups,
+      alternatives: alternatives.map((a) => ({ date: a.date, slot: a.slot })),
     };
 
     db.updateConversation(conv.conversation_id, {

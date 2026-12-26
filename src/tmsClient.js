@@ -62,7 +62,7 @@ class PriorityRateLimiter {
 
       const now = Date.now();
       if (b.pausedUntil > now) {
-        b.timer = setTimeout(step, Math.min(b.pausedUntil - now, 5000));
+        b.timer = setTimeout(step, Math.min(b.pausedUntil - now, 500));
         return;
       }
 
@@ -72,9 +72,14 @@ class PriorityRateLimiter {
         b.timestamps.shift();
       }
 
-      if (b.timestamps.length >= this.requestsPerMinute) {
-        const waitMs = Math.max(50, b.timestamps[0] + this.windowMs - now + 20);
-        b.timer = setTimeout(step, Math.min(waitMs, 5000));
+      // Background polling may not use the last third of the window, so live chats never wait a minute.
+      const limit = b.high.length
+        ? this.requestsPerMinute
+        : Math.max(1, this.requestsPerMinute - Math.floor(this.requestsPerMinute / 3));
+      if (b.timestamps.length >= limit) {
+        const oldest = b.timestamps[b.timestamps.length - limit];
+        const waitMs = Math.max(50, oldest + this.windowMs - now + 20);
+        b.timer = setTimeout(step, Math.min(waitMs, 500));
         return;
       }
 

@@ -40,6 +40,12 @@ function maskPii(text, ctx = {}) {
   out = out.replace(PHONE_REGEX, '[PHONE]');
   out = out.replace(EMAIL_REGEX, '[EMAIL]');
 
+  // Legal: no addresses in third-party AI logs. Partial regex masking misses Indian address styles,
+  // so an address-like message is withheld entirely (addresses are parsed locally anyway).
+  if (/\b[1-9]\d{5}\b|\b(flat|house|plot|apartments?|sector|nagar|colony|road|lane|street|gali|marg|vihar|puram|near|opposite|behind|ke paas)\b|घर|फ्लैट|मकान|गली|नगर|रोड|मार्ग|के पास|வீடு|தெரு|நகர்|சாலை|அருகில்|எதிரில்/i.test(out)) {
+    return '[ADDRESS_MESSAGE]';
+  }
+
   // If text looks like it contains a house/flat/plot address snippet, redact it before LLM calls
   if (/(flat|house|h\.?\s*no|plot|apt|apartment|sector|cross|nagar|colony|road|lane|street|building|floor|block)/i.test(out)) {
     out = out.replace(/\b(flat|house|h\.?\s*no|plot|b-\d+|d-\d+|no\.?\s*\d+)[^.\n;]{4,80}/gi, '[ADDRESS]');
