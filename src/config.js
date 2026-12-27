@@ -58,6 +58,9 @@ const config = {
   opsPassword: process.env.OPS_PASSWORD || '',
   opsSessionSecret: process.env.OPS_SESSION_SECRET || require('node:crypto').randomBytes(32).toString('hex'),
   enableEvalHooks: boolEnv('ENABLE_EVAL_HOOKS', false),
+  // For demos and video recording: seconds of silence before each follow-up step. 0 = use brand settings.
+  noReplyDelaySeconds: intEnv('NO_REPLY_DELAY_SECONDS', 0),
+  callRingSeconds: intEnv('CALL_RING_SECONDS', 60),
   quietHoursStart: intEnv('QUIET_HOURS_START', 21),
   quietHoursEnd: intEnv('QUIET_HOURS_END', 9),
   costPerChatInr: floatEnv('COST_PER_CHAT_INR', 1.5),

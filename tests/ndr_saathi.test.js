@@ -481,3 +481,41 @@ describe('Regressions', () => {
     assert.strictEqual(key('1'), again);
   });
 });
+
+describe('No-reply call', () => {
+  function setup() {
+    const app = createApp({ dbPath: ':memory:', tmsClient: {}, geminiApiKey: '' });
+    const out = app.orchestrator.ingestNdrEvent(makeSampleNdr({ preferred_language: 'en' }), 'poll');
+    return { app, id: out.conversation.conversation_id };
+  }
+  const later = (s) => new Date(Date.now() + s * 1000);
+
+  test('silent customer gets one reminder, then goes to ops and is called once', () => {
+    const { app, id } = setup();
+    const get = () => app.db.getConversationById(id);
+    app.runReminderCycle(later(31), { delaySeconds: 30 });
+    assert.equal(get().reminder_count, 1);
+    app.db.updateConversation(id, { last_reminder_at: new Date(Date.now() - 31_000).toISOString() });
+    app.runReminderCycle(new Date(), { delaySeconds: 30 });
+    assert.equal(get().call_status, 'ringing');
+    assert.equal(get().attention_reason, 'no_reply');
+    app.runReminderCycle(later(61), { delaySeconds: 30 });
+    assert.equal(get().call_status, 'missed');
+  });
+
+  test('answering says why we called; the case is not handed to ops mid-call', () => {
+    const { app, id } = setup();
+    assert.equal(app.orchestrator.startCall(id, { by: 'admin' }).ringing, true);
+    assert.equal(app.orchestrator.startCall(id).reason, 'already_ringing');
+    assert.match(app.orchestrator.answerCall(id).text, /could not reach you/);
+    app.runReminderCycle(later(90), { delaySeconds: 30 });
+    assert.equal(app.db.getConversationById(id).state, 'OPEN');
+  });
+
+  test('a customer who said STOP is never called', async () => {
+    const app = createApp({ dbPath: ':memory:', tmsClient: { optOut: async () => ({}) }, geminiApiKey: '' });
+    const id = app.orchestrator.ingestNdrEvent(makeSampleNdr(), 'poll').conversation.conversation_id;
+    await app.orchestrator.handleCustomerMessage(id, 'STOP');
+    assert.equal(app.orchestrator.startCall(id, { by: 'admin' }).skipped, true);
+  });
+});

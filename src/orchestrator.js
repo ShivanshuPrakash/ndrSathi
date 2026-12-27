@@ -136,6 +136,9 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
     }
 
+    // A typed reply while the phone is ringing stops the ringing
+    if (conv.call_status === 'ringing') db.updateConversation(conversationId, { call_status: 'cancelled' });
+
     const pending = conv.pending_action_json ? JSON.parse(conv.pending_action_json) : null;
     const currentLang = conv.language || 'en';
     const parsed = parseCustomerTurn(rawText, {
@@ -775,14 +778,13 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return { action: 'reminder_sent', reminder_count: (conv.reminder_count || 0) + 1 };
     }
 
-    // After reminder(s), hand to ops (and optionally note simulated outbound voice call)
+    // Still silent after the reminder: hand to ops, and ring the customer once at the same time
     db.updateConversation(conversationId, {
       state: 'HANDOFF_OPS',
       status: 'needs_attention',
       outcome: 'no_reply',
       needs_attention: 1,
       attention_reason: 'no_reply',
-      voice_call_simulated: opts.simulateVoiceCall ? 1 : conv.voice_call_simulated,
     });
     db.addTimeline({
       ndrId: ndr.ndr_id,
@@ -792,7 +794,63 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       detail: 'No reply after reminder; handed to ops',
       sentToCourier: false,
     });
-    return { action: 'handed_to_ops' };
+    const call = conv.call_status ? {} : startCall(conversationId, { by: 'automatic' });
+    return { action: 'handed_to_ops', call_started: Boolean(call.ringing) };
+  }
+
+  /**
+   * Voice call. It rings on the customer's chat page (no telephone network is used).
+   * Started automatically for silent customers, or by an operator from the console.
+   */
+  function startCall(conversationId, { by = 'automatic' } = {}) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv) return { skipped: true, reason: 'not_found' };
+    const ndr = db.getNdrById(conv.ndr_id);
+    if (!ndr || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) return { skipped: true, reason: 'opted_out' };
+    if (conv.human_takeover) return { skipped: true, reason: 'human_takeover' };
+    if (['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE'].includes(conv.state)) return { skipped: true, reason: 'closed' };
+    if (conv.call_status === 'ringing') return { skipped: true, reason: 'already_ringing' };
+    db.updateConversation(conversationId, {
+      call_status: 'ringing',
+      call_started_at: (nowFn()).toISOString(),
+      voice_call_simulated: 1,
+    });
+    db.addTimeline({
+      ndrId: conv.ndr_id,
+      awb: conv.awb,
+      conversationId,
+      eventType: 'CALL_STARTED',
+      detail: by === 'automatic' ? 'Automatic call: no reply to messages' : `Call started by ${by}`,
+      sentToCourier: false,
+    });
+    return { ringing: true };
+  }
+
+  function endRinging(conversationId, result) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv || conv.call_status !== 'ringing') return false;
+    db.updateConversation(conversationId, { call_status: result });
+    db.addTimeline({
+      ndrId: conv.ndr_id,
+      awb: conv.awb,
+      conversationId,
+      eventType: `CALL_${result.toUpperCase()}`,
+      detail: { answered: 'Customer answered', declined: 'Customer declined', missed: 'Not answered' }[result] || result,
+      sentToCourier: false,
+    });
+    return true;
+  }
+
+  function answerCall(conversationId) {
+    if (!endRinging(conversationId, 'answered')) return { skipped: true, reason: 'not_ringing' };
+    const conv = db.getConversationById(conversationId);
+    const ndr = db.getNdrById(conv.ndr_id);
+    // A case already waiting for the team is reopened, so the bot can finish it on the call
+    if (conv.state === 'HANDOFF_OPS') {
+      db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, needs_attention: 0, attention_reason: null, unclear_count: 0 });
+    }
+    const script = templates.callScript({ lang: conv.language || 'en', reasonCode: ndr.reason_code, brand: ndr.brand });
+    return safeBotSend(conv, script, { type: 'call' });
   }
 
   /**
@@ -829,6 +887,9 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     ingestNdrEvent,
     handleCustomerMessage,
     processNoReplyReminder,
+    startCall,
+    endRinging,
+    answerCall,
     sendDeliveryDayReminder,
   };
 }

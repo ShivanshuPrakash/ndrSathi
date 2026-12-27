@@ -166,6 +166,11 @@ function makeDb(dbPath) {
     );
   `);
 
+  // Columns added after the first release, so an existing database keeps working.
+  for (const column of ['call_status TEXT', 'call_started_at TEXT']) {
+    try { db.exec(`ALTER TABLE conversations ADD COLUMN ${column}`); } catch {}
+  }
+
   function addTimeline({ ndrId = null, awb, conversationId = null, eventType, detail = '', sentToCourier = true, meta = null }) {
     db.prepare(`
       INSERT INTO timeline_events (ndr_id, awb, conversation_id, event_type, detail, sent_to_courier, meta_json, created_at)

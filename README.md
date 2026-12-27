@@ -1,110 +1,280 @@
-# NDR Saathi — Dellivery NDR Rescue Agent
+<div align="center">
 
-Working prototype for the **Dellivery Forward Deployed Engineer** assessment. NDR Saathi contacts Cash-on-Delivery (COD) customers after a failed delivery attempt (NDR) via a WhatsApp-style web chat, resolves the issue in **English, Hindi (Devanagari), Hinglish, or Tamil**, and writes the confirmed outcome back to the Dellivery TMS reliably.
+# 📦 NDR Saathi
 
-## Features
-- **Reliable TMS Client (`src/tmsClient.js`)**
-  - Shared per-key rate limiter (**30 req/min**) across polling and writes — high-priority writes & live chats always go before low-priority background polling.
-  - Exponential backoff retries on `5xx`, timeouts, and `429 Retry-After`.
-  - Full pagination (`per_page=50`, stops on `next_page: null`).
-  - Dual ingestion: webhook (`POST /api/webhooks/ndr`) **and** background polling, deduplicated by `ndr_id`.
-  - `Idempotency-Key` persisted in SQLite **before** every write. Retries reuse the same key; changed choices get a new key.
-  - Lost-write reconciliation: on ambiguous write errors, queries `GET /v1/shipments/{awb}` before failing so we never double-book.
-  - Pre-write booking check before scheduling a re-attempt.
-- **Multilingual Conversation Agent (`src/orchestrator.js`, `src/nlu.js`, `src/templates.js`)**
-  - Handles all 5 reason codes with distinct opening templates.
-  - Dynamic language switching on first reply when `preferred_language` is empty.
-  - Free-text first; shortcut chips are optional.
-  - Plain deterministic code enforces IST dates (today to +3 days, no Sundays, no passed slots), pincode checks, confirmation gates, and every TMS write.
-  - Optional Gemini API classifier (`src/llm.js`) runs **only** on PII-masked text and falls back cleanly on outages/rate limits.
-  - `STOP` in all 4 languages opts out immediately via `/v1/shipments/{awb}/opt-out` and suppresses future shipments for that phone.
-- **Safety & Privacy (`src/pii.js`, `src/safety.js`, `src/logger.js`)**
-  - Masks phones, emails, names, and street addresses before any LLM call and in logs.
-  - Extracts address components locally in code (never sent to LLM).
-  - Blocks promises of refunds, discounts, free delivery, or faster delivery.
-  - Customer input is treated strictly as data (prompt-injection resistant).
-  - Customer chat URLs are token-scoped so customers can only view their own chat.
-- **Ops Console (`public/ops.html`)** — Password protected
-  - Live filterable queue (status, reason, brand, language, Needs Attention, search).
-  - Metrics with on-screen definitions (**"Saved, awaiting delivery"** kept strictly separate from delivered).
-  - Human takeover (bot stays silent until released), operator reply, per-shipment timeline (with `"not sent to courier"` badges), wrong-reschedule audit log, and per-brand settings.
-- **Extras**
-  - 300-conversation accuracy harness (`scripts/eval_harness.js`)
-  - Live GPS location sharing in chat (saved internally, labeled `"not sent to courier"`)
-  - Delivery-day morning reminder with `"can't be home"` option (skips opted-out & quiet hours)
-  - Voice message transcript confirmation in chat
-  - Simulated outbound voice call action in Ops Console (labeled as simulated)
+**Rescue failed cash-on-delivery orders by chat and voice, in the customer's own language.**
 
-## Architecture
+[Live demo](https://ndrsathi.onrender.com) · [Ops console](https://ndrsathi.onrender.com/ops) · [Discovery](docs/discovery.md) · [Decisions](docs/decisions.md)
+
+`Node.js 24` · `SQLite` · `Zero npm dependencies` · `English · हिन्दी · Hinglish · தமிழ்`
+
+</div>
+
+> Built for the **Dellivery Forward Deployed Engineer** assessment. The live demo runs on a free plan, so the first load can take about a minute.
+
+---
+
+## 🎯 The problem
+
+A courier fails to deliver a COD order (an NDR). If nobody sorts it out quickly, the parcel goes back to the seller (RTO) and someone pays for both trips. NDR Saathi messages the customer, understands the answer, confirms it back, and writes the decision to the courier system.
+
+| Target from the brief | Value |
+|---|---|
+| RTO rate | 31% → below 24% |
+| Re-attempt success | above 70% |
+| Median time to resolve | under 2 hours |
+| Cost per rescued shipment | about ₹10 or less |
+
+These are targets, not measured results.
+
+---
+
+## ✨ Features
+
+| Feature | Status |
+|---|---|
+| Chat for all 5 failure reasons, in 4 languages | ✅ Working |
+| Confirm-before-write for re-delivery, address, prepaid and return | ✅ Working |
+| Date rules: today to +3 days, no Sundays, no passed slots (IST) | ✅ Working, tested |
+| `STOP` opt-out, including later shipments | ✅ Working, tested |
+| No discount, refund or free-delivery promises | ✅ Working, tested |
+| PII masking before any AI call and in logs | ✅ Working, tested |
+| Rate limit (30/min), retries, pagination, idempotent writes | ✅ Tested with a mock TMS |
+| One reminder, then ops team | ✅ Working, tested |
+| 📞 Automatic call to a silent customer | ✅ Browser demo (no real phone number is dialled) |
+| 📞 Manual **Call customer** button in the console | ✅ Browser demo |
+| Voice note with transcript check | ✅ Depends on browser speech support |
+| Live location pin | ✅ Saved by us, not sent to courier |
+| Ops console: filters, takeover, timeline, metrics | ✅ Working |
+| Gemini fallback for unclear replies | 🟡 Implemented, not verified with a live key |
+| Per-brand tone, actions and languages | 🟡 Stored and shown, not yet enforced |
+| Real WhatsApp and telephony providers | ❌ Out of scope for this prototype |
+
+---
+
+## 🖼️ Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/landing.jpg" alt="Landing page"><br><b>Landing page</b></td>
+<td width="50%"><img src="docs/images/ops-console.jpg" alt="Ops console"><br><b>Ops console:</b> metrics, conversation and history</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/call-incoming.jpg" alt="Incoming call" width="300"><br><b>Incoming call:</b> rings when the customer stays silent</td>
+<td align="center"><img src="docs/images/call-talking.jpg" alt="Call in progress" width="300"><br><b>On the call:</b> the bot speaks, the customer answers</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/chat-after-call.jpg" alt="Chat after the call" width="300"><br><b>After the call:</b> everything is in the chat</td>
+<td align="center"><img src="docs/images/chat-address.jpg" alt="Address confirmation" width="300"><br><b>Address fix:</b> pincode checked, then confirmed</td>
+</tr>
+</table>
+
+---
+
+## 🏗️ System architecture
+
+```mermaid
+flowchart LR
+  TMS[("Dellivery TMS")]
+  subgraph APP["NDR Saathi (one Node.js service)"]
+    CLIENT["TMS client<br>rate limit, retries, idempotency"]
+    ORCH["Orchestrator<br>state machine"]
+    NLU["Rule-based NLU<br>4 languages"]
+    SAFE["PII mask and<br>promise guard"]
+    SCHED["Follow-up timer<br>reminder, ops, call"]
+    DB[("SQLite")]
+  end
+  CUST["Customer<br>chat and call page"]
+  OPS["Ops console"]
+  AI["Gemini API<br>(optional)"]
+
+  TMS -- "webhook + polling" --> CLIENT
+  CLIENT -- "confirmed writes" --> TMS
+  CLIENT <--> ORCH
+  ORCH <--> NLU
+  ORCH <--> SAFE
+  ORCH <--> DB
+  SCHED --> ORCH
+  CUST <--> ORCH
+  OPS <--> ORCH
+  SAFE -. "masked text only" .-> AI
 ```
-Dellivery TMS (webhook + polling)
-        │
-        ▼
-  TmsClient (shared 30 rpm limiter, high/low priority, idempotency, retries)
-        │
-        ▼
-  Orchestrator (dedupe by ndr_id, opt-out check, PII mask, state machine)
-    ├── Local NLU (en/hi/hinglish/ta) + optional masked Gemini classifier
-    ├── Plain-code Rules (IST dates, no Sundays, pincode check, safety guardrail)
-    └── SQLite (real PII, idempotency keys, timeline, local-only fields)
-        │
-        ├── WhatsApp-style Web Chat (/chat/:id?token=...)
-        ├── Eval Test Hooks (/api/eval/conversations...)
-        └── Password-Protected Ops Console (/ops)
+
+---
+
+## 🔄 Workflow 1: failed delivery → confirmed booking
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant T as Dellivery TMS
+  participant B as NDR Saathi
+  participant C as Customer
+  T->>B: NDR event (webhook or polling)
+  B->>B: De-duplicate by ndr_id, check opt-out
+  B->>C: Opening message for the failure reason
+  C->>B: "kal shaam"
+  B->>B: Resolve date and slot, apply delivery rules
+  B->>C: Please confirm: tomorrow, 5 PM to 9 PM
+  C->>B: "haan"
+  B->>B: Save idempotency key
+  B->>T: Schedule re-attempt
+  alt response is lost
+    B->>T: Read the shipment to see if it was booked
+  end
+  T-->>B: Booked
+  B->>C: Done
 ```
 
-## Quick Start (Zero External Dependencies)
-Requires **Node.js >= 22.5** (uses built-in `node:sqlite`, `node:http`, `fetch`, `node:test`).
+## 📞 Workflow 2: silent customer → automatic call
+
+```mermaid
+flowchart TD
+  A["Opening message sent"] --> B{"Replied within<br>the delay?"}
+  B -- yes --> Z["Normal chat"]
+  B -- no --> C["One reminder"]
+  C --> D{"Replied within<br>the delay?"}
+  D -- yes --> Z
+  D -- no --> E["Move to Needs a person<br>and ring the customer"]
+  E --> F{"Answered?"}
+  F -- yes --> G["Bot says why it called<br>and asks what to do"]
+  G --> H["Customer speaks or types"]
+  H --> I["Confirm, then write to TMS"]
+  F -- "declined or 60s" --> J["Stays with the ops team"]
+  M["Ops clicks Call customer"] --> F
+```
+
+- The delay is 30 minutes by default, and automatic steps pause during quiet hours (9 PM to 9 AM).
+- Calls ring on the customer's chat page, so **that page must be open**. The browser does the speaking and listening.
+- A customer who said `STOP` is never called. Test chats from the eval hooks are never followed up.
+
+### Try the call
+
+1. Set `NO_REPLY_DELAY_SECONDS=30` (demo only; it also ignores quiet hours).
+2. In `/ops`, open **Demo tools** and create a demo order.
+3. Open the customer chat on your phone or in a second tab, and tap the page once so it can play sound.
+4. **Automatic:** do not reply. A reminder arrives, then the call rings.
+5. **Manual:** click **📞 Call customer** in the console.
+6. Press **Answer**, say "kal shaam", then "haan".
+
+---
+
+## 🧠 How a reply is understood
+
+1. **Rules first.** `src/nlu.js` detects intent, day, slot, pincode and language.
+2. **AI only when unsure.** Gemini gets masked text and returns a label. It never writes to the TMS.
+3. **Code decides.** Dates, serviceability and opt-out are plain code.
+4. **Confirm.** Nothing is written without a yes, except `STOP`, which acts at once.
+5. **Hand over.** Two unclear replies, abuse or a failed write go to a person.
+
+---
+
+## 🛠️ Tech stack
+
+| Technology | Why |
+|---|---|
+| Node.js 24 (`node:http`, `fetch`) | One small service, no build step |
+| `node:sqlite` | Keys, opt-outs and history without a separate database |
+| Plain HTML, CSS, JavaScript | Fast pages for chat and console |
+| Web Speech API | Voice note and demo call |
+| Gemini API (optional) | Fallback for unclear replies |
+| `node:test` | 21 tests |
+| Docker, Render | Deployment |
+
+---
+
+## 🔌 API reference
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/health` | Service status |
+| POST | `/api/webhooks/ndr` | Receive an NDR event |
+| POST | `/api/eval/conversations` | Eval hook: start a conversation |
+| POST | `/api/eval/conversations/{id}/messages` | Eval hook: send a customer reply |
+| GET | `/api/chat/{id}` | Customer chat (token required) |
+| POST | `/api/chat/{id}/messages` · `/voice` · `/location` | Customer input |
+| DELETE | `/api/chat/{id}/location` | Remove the location pin |
+| POST | `/api/chat/{id}/call` | Answer or decline a ringing call |
+| POST | `/api/ops/login` · `/logout` | Console sign-in |
+| GET | `/api/ops/metrics` · `/conversations` · `/conversations/{id}` | Console data |
+| POST | `/api/ops/conversations/{id}/call` | Call the customer |
+| POST | `/api/ops/conversations/{id}/takeover` · `/release` · `/reply` | Human takeover |
+| POST | `/api/ops/poll-now` · `/seed-demo` | Fetch orders, create a demo order |
+
+Eval hooks need `ENABLE_EVAL_HOOKS=true`. Request and response shapes:
+
+```
+POST /api/eval/conversations                {"awb","tms_api_key"} → {"conversation_id","messages":[{"text"}]}
+POST /api/eval/conversations/{id}/messages  {"text"}              → {"messages":[{"text"}]}
+```
+
+---
+
+## 📁 Project structure
+
+```
+ndrSathi/
+├── src/
+│   ├── server.js         # HTTP routes and follow-up timer
+│   ├── orchestrator.js   # Conversation state machine and calls
+│   ├── nlu.js            # Intent and date understanding
+│   ├── templates.js      # Messages and call script, 4 languages
+│   ├── tmsClient.js      # Rate limit, retries, idempotent writes
+│   ├── dates.js          # IST delivery rules
+│   ├── pii.js            # Masking
+│   ├── safety.js         # Promise guard
+│   ├── llm.js            # Optional Gemini classifier
+│   └── db.js             # SQLite
+├── public/               # Landing page, chat, ops console
+├── tests/                # Automated tests
+├── scripts/              # Accuracy harnesses
+├── docs/                 # Discovery, decisions, screenshots
+├── Dockerfile
+└── render.yaml
+```
+
+---
+
+## 🚀 Getting started
+
+Needs **Node.js 22.13 or newer**. There is nothing to install.
 
 ```bash
-cp .env.example .env
-# Set TMS_API_KEY, OPS_PASSWORD, and optionally GEMINI_API_KEY
+git clone https://github.com/ShivanshuPrakash/ndrSathi.git
+cd ndrSathi
+cp .env.example .env    # set TMS_API_KEY and OPS_PASSWORD; never commit .env
 npm start
 ```
 
-Open:
-- Landing page: `http://localhost:3000/`
-- Ops Console: `http://localhost:3000/ops`
+Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
-## Environment Variables
-See [.env.example](.env.example). Never commit `.env` or API keys.
+| Variable | Purpose |
+|---|---|
+| `TMS_API_KEY` | TMS sandbox key |
+| `OPS_PASSWORD`, `OPS_SESSION_SECRET` | Console security |
+| `GEMINI_API_KEY` | Optional AI fallback |
+| `ENABLE_EVAL_HOOKS` | Turn on the test hooks |
+| `NO_REPLY_DELAY_SECONDS` | Demo timing for reminder and call (`0` = normal) |
+| `CALL_RING_SECONDS` | How long a call rings (default 60) |
 
-## Eval Test Hooks (Exact Contract)
-Enabled only when `ENABLE_EVAL_HOOKS=true`:
-- `POST /api/eval/conversations` with `{"awb", "tms_api_key"}` → returns `{"conversation_id", "messages": [{"text"}]}`
-- `POST /api/eval/conversations/{id}/messages` with `{"text"}` → returns `{"messages": [{"text"}]}` after all actions & TMS write-backs complete.
+---
 
-Uses the request's `tms_api_key` for all TMS calls in that conversation and never logs it.
+## ✅ Test results
 
-## Tests & Accuracy Harness
-```bash
-npm test      # 12 automated unit + HTTP contract tests
-npm run eval  # Accuracy harness on 300 sample conversations
-```
+| Check | Result |
+|---|---|
+| `npm test` | 21 / 21 |
+| Sample conversations from the pilot pack | 300 / 300 |
+| Extra hard messages (written by us) | 97 / 100 |
 
-Latest verified results:
-- Unit & contract tests: **12/12 passing**
-- 300-sample accuracy harness (deterministic engine, no LLM): **299/300 (99.7%)** — `en: 100%`, `hi: 100%`, `ta: 100%`, `hinglish: 98.9%`.
+The harness runs without the AI fallback. `npm run eval` needs the pilot pack's `sample_conversations.jsonl` in `pilot_pack/`, which is not included in this repository.
 
-## Deployment
-Includes `Dockerfile` and `render.yaml` for Render / Railway / Fly.io deployment. Set secrets via platform environment variables (`TMS_API_KEY`, `OPS_PASSWORD`, `GEMINI_API_KEY`, `ENABLE_EVAL_HOOKS=true`).
+---
 
-## Fields Stored Locally ("Not Sent to Courier")
-Because the Dellivery TMS sandbox API has no fields for them, these are stored only in SQLite and explicitly labeled `"not sent to courier"` in the Ops Console and timeline:
-- Live GPS location pin
-- Backup time preferences (slots 2 & 3)
-- Prepaid priority flag (default OFF)
-- Delivery-day morning reminder flag & response
-- Simulated outbound voice call status
+## ⚠️ Known limits
 
-## Documentation
-- [Discovery](docs/discovery.md)
-- [Decisions & Trade-offs](docs/decisions.md)
+- The call is a browser demo. A production version needs a telephony provider.
+- The browser's speech service receives the audio, so use test data only.
+- SQLite is lost when free hosting restarts.
+- "Booked" is not "delivered". Real success needs the courier's delivery events.
 
-## Behaviour notes
-
-- One automatic reminder after the brand's delay (default 30 minutes, not during quiet hours), then the chat moves to the ops team. Eval chats are excluded.
-- Polling reads up to `TMS_POLL_MAX_PAGES` pages and leaves part of the rate limit free for live chats.
-- `GEMINI_MODEL` defaults to `gemini-3.8-flash`. It is used only when the rules are unsure. Messages that look like addresses are never sent to it.
-- If `WEBHOOK_SECRET` is set, call the webhook with `?secret=...` or the `x-webhook-secret` header.
-- Known limits: SQLite is lost on restarts of free hosting; voice input depends on the browser's speech service, which receives the audio, so use test data only.

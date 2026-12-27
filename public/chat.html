@@ -34,6 +34,18 @@
   .tools .btn { flex:1 1 30%; }
   .notice { font-size:13px; color:#8a4b00; margin-top:6px; }
   a { color:var(--accent); }
+  .call { position:fixed; inset:0; z-index:20; display:flex; justify-content:center; background:#14213d; }
+  .call-box { width:100%; max-width:480px; display:flex; flex-direction:column; align-items:center; gap:14px; padding:32px 20px 24px; color:#fff; text-align:center; overflow-y:auto; }
+  .call-ring { width:92px; height:92px; flex:none; border-radius:50%; background:#f97316; display:flex; align-items:center; justify-content:center; font-size:40px; }
+  .call-ring.live { animation:pulse 1.4s infinite; }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(249,115,22,.6); } 100% { box-shadow:0 0 0 26px rgba(249,115,22,0); } }
+  @media (prefers-reduced-motion:reduce) { .call-ring.live { animation:none; } }
+  .call-said { width:100%; background:#fff; color:var(--text); border-radius:12px; padding:12px; font-size:15px; text-align:left; white-space:pre-wrap; }
+  .call-btns { margin-top:auto; display:flex; gap:12px; width:100%; }
+  .call-btns button { flex:1; border:0; border-radius:28px; padding:14px; font-size:15px; font-weight:700; color:#fff; }
+  .green { background:#0f7b55; } .red { background:#c62828; }
+  .call-box form { width:100%; }
+  .call-box input { color:var(--text); background:#fff; }
 </style>
 </head>
 <body>
@@ -55,6 +67,21 @@
     </div>
     <div class="notice" id="notice" hidden></div>
   </footer>
+</div>
+<div class="call" id="call" hidden>
+  <div class="call-box">
+    <div class="call-ring live" id="callRing">📞</div>
+    <b id="callName">Delivery call</b>
+    <span id="callState">Incoming call (demo)</span>
+    <div class="call-said" id="callBot" hidden></div>
+    <div class="call-said" id="callYou" hidden></div>
+    <form id="callForm" hidden><input id="callInput" placeholder="No mic? Type your answer here" autocomplete="off" /></form>
+    <div class="call-btns">
+      <button type="button" class="green" id="callAnswer">Answer</button>
+      <button type="button" class="green" id="callTalk" hidden>🎤 Tap to speak</button>
+      <button type="button" class="red" id="callEnd">Decline</button>
+    </div>
+  </div>
 </div>
 <script>
 const T = {
@@ -92,6 +119,7 @@ async function load() {
   $('locBtn').hidden = d.reason_code !== 'ADDRESS_ISSUE' || optedOut || Boolean(d.location);
   $('stopBtn').hidden = optedOut;
   showLocation(d.location);
+  showRinging(d.call);
 
   const key = d.messages.length ? `${d.messages.length}:${d.messages[d.messages.length - 1].id}` : '';
   if (key !== lastKey) {
@@ -188,6 +216,144 @@ $('voiceBtn').addEventListener('click', () => {
   $('voiceBtn').classList.add('rec');
   $('voiceBtn').textContent = t.stopRec;
   rec.start();
+});
+
+// ---- Demo voice call: the browser speaks and listens. No real phone call is made.
+const LOCALE = { en:'en-IN', hinglish:'en-IN', hi:'hi-IN', ta:'ta-IN' };
+let onCall = false, callRec = null;
+
+function spoken(text) {
+  return text.replace(/https?:\/\/\S+/g, lang === 'en' ? 'the link in your chat' : '')
+    .replace(/\(RTO\)/g, '').replace(/\bReply\b/g, 'Say').replace(/likhein/g, 'boliye').replace(/लिखें/g, 'बोलें').replace(/என அனுப்பவும்/g, 'என்று சொல்லவும்');
+}
+
+function speak(text) {
+  return new Promise((done) => {
+    if (!window.speechSynthesis) return done();
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(spoken(text));
+    u.lang = LOCALE[lang];
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-') === u.lang);
+    if (voice) u.voice = voice;
+    // Some browsers never fire onend, so there is a time limit as well.
+    const timer = setTimeout(done, 4000 + text.length * 90);
+    u.onend = u.onerror = () => { clearTimeout(timer); done(); };
+    speechSynthesis.speak(u);
+  });
+}
+
+async function chatData() { return (await api()).json(); }
+
+async function botSays(text) {
+  $('callBot').textContent = text; $('callBot').hidden = false;
+  $('callState').textContent = 'Bot is speaking…';
+  await speak(text);
+}
+
+function listen() {
+  if (!onCall || callRec) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('callState').textContent = 'This browser cannot listen. Type below.'; return; }
+  let heard = '';
+  const rec = new SR();
+  rec.lang = LOCALE[lang];
+  rec.onresult = (ev) => { heard = ev.results[0][0].transcript; };
+  rec.onerror = () => {};
+  rec.onend = () => {
+    callRec = null; $('callTalk').disabled = false;
+    if (!onCall) return;
+    if (heard) reply(heard); else $('callState').textContent = 'I did not hear you. Tap to speak, or type.';
+  };
+  callRec = rec; $('callTalk').disabled = true;
+  $('callState').textContent = 'Listening… speak now';
+  try { rec.start(); } catch { callRec = null; $('callTalk').disabled = false; }
+}
+
+async function reply(text) {
+  if (!onCall || busy || !text.trim()) return;
+  busy = true;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  $('callYou').textContent = 'You: ' + text; $('callYou').hidden = false;
+  $('callState').textContent = 'Please wait…';
+  try {
+    const res = await post('/voice', { transcript: text });
+    if (!res.ok) throw new Error();
+    const out = await res.json();
+    await load();
+    const d = await chatData();
+    const answer = (out.messages || []).map((m) => m.text).join(' ');
+    if (!onCall) return;
+    if (answer) await botSays(answer);
+    if (['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS'].includes(d.state) || d.human_takeover) return endCall('Call finished');
+    listen();
+  } catch { $('callState').textContent = 'Could not send. Tap to speak again.'; }
+  finally { busy = false; }
+}
+
+function endCall(label) {
+  onCall = false;
+  if (callRec) callRec.abort();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  $('callRing').classList.remove('live');
+  $('callState').textContent = label;
+  $('callTalk').hidden = true; $('callForm').hidden = true; $('callAnswer').hidden = true;
+  $('callEnd').textContent = 'Back to chat';
+}
+
+let ringTimer = null, ringingSince = '', audio = null;
+// Browsers only play sound after the page has been touched once
+document.addEventListener('pointerdown', () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {} });
+
+function beep() {
+  if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate(600);
+  if (!audio) return;
+  for (const [at, freq] of [[0, 480], [0.45, 440]]) {
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.frequency.value = freq; gain.gain.value = 0.15;
+    osc.connect(gain); gain.connect(audio.destination);
+    osc.start(audio.currentTime + at); osc.stop(audio.currentTime + at + 0.35);
+  }
+}
+
+function stopRinging() { clearInterval(ringTimer); ringTimer = null; }
+
+function showRinging(call) {
+  if (onCall) return;
+  if (!call) {
+    if (ringTimer) { stopRinging(); endCall('Missed call'); }
+    return;
+  }
+  if (ringTimer || ringingSince === call.started_at) return;
+  ringingSince = call.started_at;
+  $('call').hidden = false;
+  $('callName').textContent = $('title').textContent;
+  $('callState').textContent = 'Incoming call (demo)';
+  $('callRing').classList.add('live');
+  $('callBot').hidden = true; $('callYou').hidden = true;
+  $('callAnswer').hidden = false; $('callTalk').hidden = true; $('callForm').hidden = true;
+  $('callEnd').textContent = 'Decline';
+  beep();
+  ringTimer = setInterval(beep, 2000);
+}
+
+$('callAnswer').addEventListener('click', async () => {
+  stopRinging();
+  onCall = true;
+  $('callAnswer').hidden = true; $('callTalk').hidden = false; $('callForm').hidden = false;
+  $('callEnd').textContent = 'End call';
+  const res = await post('/call', { action: 'answer' });
+  if (!res.ok) return endCall('Missed call');
+  const out = await res.json();
+  await load();
+  await botSays(out.text);
+  listen();
+});
+$('callTalk').addEventListener('click', listen);
+$('callForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('callInput').value; $('callInput').value = ''; if (callRec) { callRec.onend = null; callRec.abort(); callRec = null; $('callTalk').disabled = false; } reply(v); });
+$('callEnd').addEventListener('click', () => {
+  if (onCall) return endCall('Call ended');
+  if (ringTimer) { stopRinging(); post('/call', { action: 'decline' }); }
+  $('call').hidden = true;
 });
 
 load();

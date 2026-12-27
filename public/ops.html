@@ -201,7 +201,7 @@
     const STATUSES = { active:'Waiting for customer', saved_awaiting_delivery:'Booked, waiting for delivery', needs_attention:'Needs a person', closed_rto:'Returning to seller', closed:'Customer opted out' };
     const LANGS = { en:'English', hi:'Hindi', hinglish:'Hinglish', ta:'Tamil' };
     const SENDERS = { bot:'Bot', customer:'Customer', operator:'Team' };
-    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', NO_REPLY_HANDOFF:'No reply, sent to team' };
+    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', CALL_STARTED:'Calling customer', CALL_ANSWERED:'Call answered', CALL_DECLINED:'Call declined', CALL_MISSED:'Call missed', NO_REPLY_HANDOFF:'No reply, sent to team' };
     const eventName = (t) => EVENTS[t] || t.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
     let toastTimer;
     function toast(msg) {
@@ -391,7 +391,7 @@
         localBadges.push(`<span class="pill local">Prepaid priority (not sent to courier)</span>`);
       }
       if (c.voice_call_simulated) {
-        localBadges.push(`<span class="pill local">Voice call simulated (not sent to courier)</span>`);
+        localBadges.push(`<span class="pill local">Demo call made (not sent to courier)</span>`);
       }
 
       pane.innerHTML = `
@@ -408,9 +408,9 @@
             ${c.human_takeover
               ? `<button class="btn-primary" id="relBtn" title="Let the bot reply again">Give back to bot</button>`
               : `<button class="btn-warn" id="takeBtn" title="Stop the bot and reply yourself">Take over chat</button>`}
-            <button class="btn-secondary" id="remBtn" title="Send the reminder now. If already reminded, move to Needs a person">Send reminder now</button>
+            <button class="btn-secondary" id="remBtn" title="Next follow-up step now: reminder first, then call and move to Needs a person">Next follow-up now</button>
             <button class="btn-secondary" id="ddBtn" title="Tell a booked customer the delivery is today">Send delivery-day reminder</button>
-            <button class="btn-secondary" id="vcBtn" title="Demo only: records a call, no phone call is made">Simulate call (demo)</button>
+            <button class="btn-secondary" id="vcBtn" title="Rings the customer chat page. No phone number is dialled">📞 Call customer</button>
           </div>
         </div>
         <div class="detail-cols">
@@ -448,7 +448,12 @@
       if (relBtn) relBtn.onclick = async () => { await api(`/api/ops/conversations/${id}/release`, { method:'POST' }); loadDetail(id); loadList(); };
       document.getElementById('remBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/remind`, { method:'POST' }); loadDetail(id); loadMetrics(); };
       document.getElementById('ddBtn').onclick = async () => { const r = await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); toast(r.sent ? 'Reminder sent.' : 'Not sent: only for booked deliveries, once.'); loadDetail(id); };
-      document.getElementById('vcBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/simulate-voice-call`, { method:'POST' }); loadDetail(id); loadMetrics(); };
+      document.getElementById('vcBtn').onclick = async () => {
+        const r = await api(`/api/ops/conversations/${id}/call`, { method:'POST' });
+        const why = { opted_out:'the customer said STOP', closed:'this case is already closed', human_takeover:'you have taken over this chat', already_ringing:'it is already ringing' };
+        toast(r.ringing ? 'Ringing the customer chat page now.' : `Not called: ${why[r.reason] || 'not allowed'}.`);
+        loadDetail(id); loadMetrics();
+      };
       document.getElementById('opReplyForm').onsubmit = async (e) => {
         e.preventDefault();
         const text = document.getElementById('opReplyText').value.trim();

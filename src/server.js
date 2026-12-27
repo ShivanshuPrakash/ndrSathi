@@ -355,7 +355,7 @@ function createApp(overrides = {}) {
       }
 
       // ---- Customer Web Chat API (token-scoped: customer can ONLY see their own chat) ----
-      const chatMatch = pathname.match(/^\/api\/chat\/([^/]+)(?:\/(messages|location|voice))?$/);
+      const chatMatch = pathname.match(/^\/api\/chat\/([^/]+)(?:\/(messages|location|voice|call))?$/);
       if (chatMatch) {
         const convId = decodeURIComponent(chatMatch[1]);
         const sub = chatMatch[2] || '';
@@ -389,6 +389,7 @@ function createApp(overrides = {}) {
             human_takeover: Boolean(conv.human_takeover),
             suggestions: suggestionsFor(conv),
             location: conv.location_json ? JSON.parse(conv.location_json) : null,
+            call: conv.call_status === 'ringing' && !conv.human_takeover ? { status: 'ringing', started_at: conv.call_started_at } : null,
             messages: msgs,
           });
         }
@@ -404,6 +405,16 @@ function createApp(overrides = {}) {
             state: result.conversation?.state || conv.state,
             status: result.conversation?.status || conv.status,
           });
+        }
+
+        if (sub === 'call' && method === 'POST') {
+          const body = await readJsonBody(req);
+          if (body.action === 'decline') {
+            return sendJson(res, 200, { ok: orchestrator.endRinging(convId, 'declined') });
+          }
+          const out = orchestrator.answerCall(convId);
+          if (out.skipped) return sendJson(res, 409, { error: 'No call is ringing' });
+          return sendJson(res, 200, { ok: true, text: out.text });
         }
 
         if (sub === 'location' && method === 'DELETE') {
@@ -536,7 +547,7 @@ function createApp(overrides = {}) {
           return sendJson(res, 200, { conversations: rows.map(sanitizeConversation) });
         }
 
-        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|remind|delivery-day-reminder|simulate-voice-call|flag-wrong-reschedule))?$/);
+        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|remind|delivery-day-reminder|call|flag-wrong-reschedule))?$/);
         if (opsConvMatch) {
           const convId = decodeURIComponent(opsConvMatch[1]);
           const action = opsConvMatch[2] || '';
@@ -626,17 +637,8 @@ function createApp(overrides = {}) {
             return sendJson(res, 200, r);
           }
 
-          if (action === 'simulate-voice-call' && method === 'POST') {
-            db.updateConversation(convId, { voice_call_simulated: 1 });
-            db.addTimeline({
-              ndrId: conv.ndr_id,
-              awb: conv.awb,
-              conversationId: convId,
-              eventType: 'VOICE_CALL_SIMULATED',
-              detail: 'Simulated outbound voice call logged (no free provider; not sent to courier)',
-              sentToCourier: false,
-            });
-            return sendJson(res, 200, { ok: true, simulated: true });
+          if (action === 'call' && method === 'POST') {
+            return sendJson(res, 200, orchestrator.startCall(convId, { by: opsUser }));
           }
 
           if (action === 'flag-wrong-reschedule' && method === 'POST') {
@@ -705,6 +707,9 @@ function createApp(overrides = {}) {
             };
           }
           const out = orchestrator.ingestNdrEvent(ev, 'demo');
+          if (!out.conversation) {
+            return sendJson(res, 409, { error: 'This demo customer said STOP, so no chat was started' });
+          }
           return sendJson(res, 201, {
             conversation: sanitizeConversation(out.conversation),
             chat_url: `/chat/${out.conversation.conversation_id}?token=${out.conversation.customer_token}`,
@@ -739,21 +744,31 @@ function createApp(overrides = {}) {
     }
   });
 
-  // One reminder if the customer stays silent, then hand over to ops. Eval chats are excluded.
-  function runReminderCycle(now = new Date()) {
+  // A silent customer gets one reminder. Still silent: the case goes to ops and the bot calls once. Eval chats are excluded.
+  function runReminderCycle(now = new Date(), { delaySeconds = config.noReplyDelaySeconds } = {}) {
+    // Ringing stops on its own if nobody picks up
+    for (const row of db.db.prepare("SELECT conversation_id, call_started_at FROM conversations WHERE call_status = 'ringing'").all()) {
+      if (now.getTime() - new Date(row.call_started_at).getTime() >= config.callRingSeconds * 1000) {
+        orchestrator.endRinging(row.conversation_id, 'missed');
+      }
+    }
     const rows = db.db.prepare(`
-      SELECT c.conversation_id, c.brand, c.first_message_at, c.last_reminder_at, c.reminder_count
+      SELECT c.conversation_id, c.brand, c.first_message_at, c.last_reminder_at, c.call_started_at, c.call_status
       FROM conversations c
       WHERE c.status = 'active' AND c.state = 'OPEN' AND c.eval_mode = 0 AND c.human_takeover = 0
-        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.conversation_id AND m.sender != 'bot')
+        AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.conversation_id AND m.sender = 'customer')
       LIMIT 500
     `).all();
     let acted = 0;
     for (const row of rows) {
-      const delayMs = db.getOrCreateBrandSettings(row.brand).reminder_delay_minutes * 60000;
-      const last = new Date(row.last_reminder_at || row.first_message_at || now).getTime();
+      if (row.call_status === 'ringing') continue;
+      let delayMs = delaySeconds > 0 ? delaySeconds * 1000 : db.getOrCreateBrandSettings(row.brand).reminder_delay_minutes * 60000;
+      // Give someone who answered time to finish speaking before the case moves to ops
+      if (row.call_status === 'answered') delayMs = Math.max(delayMs, 180_000);
+      const last = new Date(row.call_started_at || row.last_reminder_at || row.first_message_at || now).getTime();
       if (now.getTime() - last < delayMs) continue;
-      if (!orchestrator.processNoReplyReminder(row.conversation_id, { now }).skipped) acted++;
+      // Demo timing also ignores quiet hours, so it can be recorded at night
+      if (!orchestrator.processNoReplyReminder(row.conversation_id, { now, ignoreQuietHours: delaySeconds > 0 }).skipped) acted++;
     }
     return { acted };
   }
@@ -782,7 +797,7 @@ if (require.main === module) {
     } catch (err) {
       logger.error('Reminder cycle failed', { err: err.message });
     }
-  }, 60_000);
+  }, 5_000);
 
   if (config.enableBackgroundPolling && config.tmsApiKey) {
     setTimeout(() => {

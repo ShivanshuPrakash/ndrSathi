@@ -332,6 +332,70 @@ function pastCutoffHandoff({ lang }) {
   }[l];
 }
 
+function callScript({ lang, reasonCode, brand }) {
+  const l = langOrDefault(lang);
+  const what = {
+    CUSTOMER_NOT_REACHABLE: {
+      en: 'our delivery partner could not reach you, so your order was not delivered',
+      hi: 'डिलीवरी के समय आपसे संपर्क नहीं हो पाया, इसलिए आपका ऑर्डर डिलीवर नहीं हुआ',
+      hinglish: 'delivery ke time aapse contact nahi ho paya, isliye aapka order deliver nahi hua',
+      ta: 'உங்களை தொடர்பு கொள்ள முடியாததால் உங்கள் ஆர்டர் டெலிவரி ஆகவில்லை',
+    },
+    ADDRESS_ISSUE: {
+      en: 'our delivery partner could not find your address',
+      hi: 'डिलीवरी बॉय को आपका पता नहीं मिला',
+      hinglish: 'delivery boy ko aapka address nahi mila',
+      ta: 'உங்கள் முகவரியை கண்டுபிடிக்க முடியவில்லை',
+    },
+    FUTURE_DELIVERY_REQUESTED: {
+      en: 'you asked us to deliver your order later',
+      hi: 'आपने ऑर्डर बाद में डिलीवर करने को कहा था',
+      hinglish: 'aapne order baad mein deliver karne ko kaha tha',
+      ta: 'ஆர்டரை பின்னர் டெலிவரி செய்ய கேட்டிருந்தீர்கள்',
+    },
+    CUSTOMER_REFUSED: {
+      en: 'your order was marked as refused at the door',
+      hi: 'आपका ऑर्डर दरवाज़े पर लेने से मना बताया गया है',
+      hinglish: 'aapka order door par refuse bataya gaya hai',
+      ta: 'உங்கள் ஆர்டர் வாங்க மறுக்கப்பட்டதாக பதிவாகியுள்ளது',
+    },
+    COD_NOT_READY: {
+      en: 'the cash was not ready, so your order was not delivered',
+      hi: 'नकद तैयार न होने से आपका ऑर्डर डिलीवर नहीं हुआ',
+      hinglish: 'cash ready nahi tha, isliye aapka order deliver nahi hua',
+      ta: 'பணம் தயாராக இல்லாததால் உங்கள் ஆர்டர் டெலிவரி ஆகவில்லை',
+    },
+  };
+  const reason = (what[reasonCode] || what.CUSTOMER_NOT_REACHABLE)[l];
+  const ask = {
+    CUSTOMER_REFUSED: {
+      en: 'Do you still want it? Tell me a day and time, or say cancel. Say stop if you do not want our messages.',
+      hi: 'क्या आपको यह चाहिए? दिन और समय बताइए, या कैंसल बोलिए। संदेश नहीं चाहिए तो स्टॉप बोलिए।',
+      hinglish: 'Kya aapko yeh chahiye? Din aur time batayein, ya cancel boliye. Message nahi chahiye to stop boliye.',
+      ta: 'இன்னும் வேண்டுமா? நாள் மற்றும் நேரத்தைச் சொல்லுங்கள், அல்லது ரத்து என்று சொல்லுங்கள்.',
+    },
+    ADDRESS_ISSUE: {
+      en: 'Please tell me your full address with the six digit pincode. Say stop if you do not want our messages.',
+      hi: 'कृपया अपना पूरा पता और छह अंकों का पिनकोड बताइए। संदेश नहीं चाहिए तो स्टॉप बोलिए।',
+      hinglish: 'Apna poora address aur chhe digit ka pincode batayein. Message nahi chahiye to stop boliye.',
+      ta: 'உங்கள் முழு முகவரியையும் ஆறு இலக்க பின்கோடையும் சொல்லுங்கள்.',
+    },
+  };
+  const askDefault = {
+    en: 'When should we deliver it again? For example, say tomorrow evening. Say stop if you do not want our messages.',
+    hi: 'हम दोबारा कब आएँ? जैसे बोलिए, कल शाम। संदेश नहीं चाहिए तो स्टॉप बोलिए।',
+    hinglish: 'Hum dobara kab aayein? Jaise boliye, kal shaam. Message nahi chahiye to stop boliye.',
+    ta: 'மீண்டும் எப்போது டெலிவரி செய்யலாம்? எடுத்துக்காட்டாக, நாளை மாலை என்று சொல்லுங்கள்.',
+  };
+  const question = (ask[reasonCode] || askDefault)[l];
+  return {
+    en: `Hello, this is an automated call about your ${brand} order. We are calling because ${reason}. ${question}`,
+    hi: `नमस्ते, यह आपके ${brand} ऑर्डर के बारे में एक स्वचालित कॉल है। ${reason}। ${question}`,
+    hinglish: `Namaste, yeh aapke ${brand} order ke baare mein automated call hai. Aapko call isliye kiya kyunki ${reason}. ${question}`,
+    ta: `வணக்கம், இது உங்கள் ${brand} ஆர்டர் பற்றிய தானியங்கி அழைப்பு. ${reason}. ${question}`,
+  }[l];
+}
+
 function deliveryDayReminder({ lang, brand, slot }) {
   const l = langOrDefault(lang);
   const sLabel = formatSlotLabel(slot || 'morning', l);
@@ -366,5 +430,6 @@ module.exports = {
   handoffToOps,
   reminderMessage,
   pastCutoffHandoff,
+  callScript,
   deliveryDayReminder,
 };
