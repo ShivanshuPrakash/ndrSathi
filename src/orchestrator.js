@@ -5,7 +5,7 @@ const { config } = require('./config');
 const { maskPii, extractAddressLocally } = require('./pii');
 const { checkOutgoingSafety } = require('./safety');
 const { classifyWithGemini } = require('./llm');
-const { parseCustomerTurn, isOutOfScope, isUnsupportedLanguage, parseReminderChoice, refusesDay } = require('./nlu');
+const { parseCustomerTurn, isOutOfScope, isStatusQuestion, isUnsupportedLanguage, parseReminderChoice, refusesDay } = require('./nlu');
 const {
   toIstParts,
   addDaysIst,
@@ -278,8 +278,27 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     if (!safetyIntent && isUnsupportedLanguage(rawText)) {
       return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'unsupported_language', detail: 'Message in a language the bot does not speak', reply, outgoing });
     }
-    if (['unclear', 'redirect'].includes(effectiveIntent) && isOutOfScope(rawText)) {
-      return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'out_of_scope', detail: 'Customer needs help the bot cannot give', reply, outgoing });
+    // A complaint wins over an action: "wrong item last time, cancel this" goes to a person, not to a return
+    const complaint = !safetyIntent && !(pending && effectiveIntent === 'confirm_yes') && (isOutOfScope(rawText) || effectiveIntent === 'needs_person');
+    if (complaint) {
+      if (!['reattempt', 'address_update'].includes(effectiveIntent)) {
+        return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'out_of_scope', detail: 'Customer needs help the bot cannot give', reply, outgoing });
+      }
+      // The delivery part is still handled; the complaint stays flagged for the team
+      db.updateConversation(conversationId, { needs_attention: 1, attention_reason: 'out_of_scope', attention_message: String(rawText).slice(0, 300), flagged_at: db.nowIso() });
+    }
+
+    // A longer message on another topic drops the waiting question, so a later "yes" cannot act on it.
+    // Short ones are kept: they are often a confirmation spelled in a way the rules missed.
+    const offTopic = ['unclear', 'redirect'].includes(effectiveIntent) && String(rawText || '').trim().split(/\s+/).length > 3;
+    if (pending && pending.action !== 'address_draft' && offTopic) {
+      db.updateConversation(conversationId, { state: 'OPEN', pending_action_json: null });
+    }
+
+    if (['unclear', 'redirect', 'change_request'].includes(effectiveIntent) && !(parsed.preferences || []).length && isStatusQuestion(rawText)) {
+      const booked = JSON.parse(conv.confirmed_action_json || '{}');
+      reply(templates.deliveryStatus({ lang, date: booked.date, slot: booked.slot }), { action: 'status' });
+      return { messages: outgoing, conversation: db.getConversationById(conversationId) };
     }
 
     // Still waiting for the team: say where the request stands instead of repeating the handover
@@ -377,7 +396,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     }
 
     // 6. Change request after confirmation
-    if (effectiveIntent === 'change_request') {
+    if (effectiveIntent === 'change_request' && (pending || conv.confirmed_action_json || (parsed.preferences || []).length)) {
       if (isPastChangeCutoff(brandSettings.change_cutoff_hour, now)) {
         db.updateConversation(conversationId, {
           state: 'HANDOFF_OPS',

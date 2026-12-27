@@ -18,6 +18,25 @@ function alreadyDone({ lang }) {
   }[langOrDefault(lang)];
 }
 
+function deliveryStatus({ lang, date, slot }) {
+  const l = langOrDefault(lang);
+  if (!date) {
+    return {
+      en: 'No delivery date is confirmed yet. Tell me a day and time, for example "tomorrow evening".',
+      hi: 'अभी कोई डिलीवरी तारीख पक्की नहीं है। दिन और समय बताइए, जैसे "कल शाम"।',
+      hinglish: 'Abhi koi delivery date confirm nahi hai. Din aur time batayein, jaise "kal shaam".',
+      ta: 'இன்னும் டெலிவரி தேதி உறுதி செய்யப்படவில்லை. நாள் மற்றும் நேரத்தை அனுப்பவும், உதாரணம் "நாளை மாலை".',
+    }[l];
+  }
+  const when = `${formatDateReadable(date, l)}, ${formatSlotLabel(slot, l)}`;
+  return {
+    en: `Your delivery is booked for ${when}.`,
+    hi: `आपकी डिलीवरी ${when} के लिए बुक है।`,
+    hinglish: `Aapki delivery ${when} ke liye book hai.`,
+    ta: `உங்கள் டெலிவரி ${when} அன்று பதிவு செய்யப்பட்டுள்ளது.`,
+  }[l];
+}
+
 function askNewChoice({ lang }) {
   return {
     en: 'No problem, nothing has been changed. Tell me what you would like instead, for example a day and time.',
@@ -518,6 +537,7 @@ module.exports = {
   OPS_CONTACT,
   openingMessage,
   alreadyDone,
+  deliveryStatus,
   askNewChoice,
   confirmReattempt,
   reattemptDone,

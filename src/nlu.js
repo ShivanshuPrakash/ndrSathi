@@ -65,7 +65,12 @@ function isOffTopic(text) {
 
 // Things the bot cannot solve: a person must look at them.
 function isOutOfScope(text) {
-  return /(damaged|broken|defective|expired|wrong (item|product)|missing item|complain|customer care|(talk|speak) (to|with) (a |an )?(human|person|agent|someone)|call me|kharab (product|saman|samaan|item)|toota|tuta hua|galat (saman|samaan|product|item)|shikayat|(insaan|agent|aadmi) se baat|खराब सामान|टूटा|गलत सामान|शिकायत|உடைந்த|புகார்)/i.test(String(text || ''));
+  return /((wrong|different|change\b.{0,15}\b(the )?)\s*(size|colou?r)|size\s+(change|badal)|\bexchange\b|\binvoice\b|\bgst\s+(bill|number)|\bwarranty\b|where\s+is\s+(my\s+|the\s+)?(parcel|order|package)|(parcel|order)\s+(abhi\s+)?(kahan|kidhar)|पार्सल\s*कहाँ|பார்சல்\s*எங்கே|damaged|broken|defective|expired|wrong (item|product)|missing item|complain|customer care|(talk|speak) (to|with) (a |an )?(human|person|agent|someone)|call me|kharab (product|saman|samaan|item)|toota|tuta hua|galat (saman|samaan|product|item)|shikayat|(insaan|agent|aadmi) se baat|खराब सामान|टूटा|गलत सामान|शिकायत|உடைந்த|புகார்)/i.test(String(text || ''));
+}
+
+// "When is my delivery?" can be answered from the order itself
+function isStatusQuestion(text) {
+  return /(\bwhen\b.{0,30}\b(deliver\w*|parcel|order|package)|delivery\s+(date|time)\s*\??$|(parcel|order|delivery)\s+kab|kab\s+(aayega|ayega|milega|aaega)|कब\s*(आएगा|मिलेगा)|எப்போது\s*(வரும்|கிடைக்கும்))/i.test(String(text || '').trim());
 }
 
 // Scripts of languages the bot does not speak (Bengali, Punjabi, Gujarati, Odia, Telugu, Kannada, Malayalam, Urdu)
@@ -188,7 +193,7 @@ function wantsDelivery(text) {
 function paysCashLater(text) {
   const s = String(text || '').toLowerCase();
   if (/online|\bupi\b|gpay|phonepe|paytm|card|link|prepaid|ऑनलाइन|लिंक|ஆன்லைன்/.test(s)) return false;
-  return /\b(kal|parso|tomorrow)\b[^,.]*\b(de\s*d[ue]nga|de\s*d[ue]ngi|dunga|dungi|pay|cash)\b|\b(will|i'?ll)\s+(pay|have\s+(the\s+)?cash)[^,.]*\btomorrow\b|(कल|परसों)[^,।]*(दे\s*दूँ?गा|दे\s*दूँ?गी|दूंगा|दूंगी)/.test(s);
+  return /\b(kal|parso|tomorrow)\b[^,.]*\b(de\s*d[ue]\w*|dung\w*|duga|dugi|pay|cash)\b|\b(will|i'?ll)\s+(pay|have\s+(the\s+)?cash)[^,.]*\btomorrow\b|(कल|परसों)[^,।]*(दे\s*दूँ?गा|दे\s*दूँ?गी|दूंगा|दूंगी)/.test(s);
 }
 
 function resolveWeekdayOffset(targetDow, now = new Date()) {
@@ -442,6 +447,7 @@ module.exports = {
   isConfirmYes,
   isConfirmNo,
   isOutOfScope,
+  isStatusQuestion,
   isUnsupportedLanguage,
   parseReminderChoice,
   refusesDay,
