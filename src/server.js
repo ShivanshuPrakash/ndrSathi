@@ -13,7 +13,8 @@ const { TmsClient } = require('./tmsClient');
 const { createOrchestrator } = require('./orchestrator');
 const { suggestionsFor } = require('./suggestions');
 const { createTts } = require('./tts');
-const { speakable } = require('./templates');
+const { speakable, teamReplies } = require('./templates');
+const { checkOutgoingSafety } = require('./safety');
 const { maskPii } = require('./pii');
 
 const PUBLIC_DIR = path.join(process.cwd(), 'public');
@@ -189,6 +190,9 @@ function createApp(overrides = {}) {
       location: conv.location_json ? JSON.parse(conv.location_json) : null,
       prepaid_priority: Boolean(conv.prepaid_priority),
       attention_message: conv.attention_message || null,
+      ticket_no: conv.ticket_no || null,
+      waiting_minutes: conv.needs_attention ? Math.max(0, Math.floor((Date.now() - Date.parse(conv.flagged_at || conv.updated_at)) / 60000)) : null,
+      overdue: Boolean(conv.needs_attention) && Date.now() - Date.parse(conv.flagged_at || conv.updated_at) >= config.replyTargetMinutes * 60000,
       reminder_offer: conv.reminder_offer || null,
       delivery_day_reminder_sent: Boolean(conv.delivery_day_reminder_sent),
       voice_call_simulated: Boolean(conv.voice_call_simulated),
@@ -209,7 +213,7 @@ function createApp(overrides = {}) {
     const savedAwaiting = convs.filter((c) => c.status === 'saved_awaiting_delivery').length;
     const closedRto = convs.filter((c) => c.status === 'closed_rto').length;
     const optedOut = convs.filter((c) => c.outcome === 'opt_out').length;
-    const needsAttention = convs.filter((c) => c.needs_attention === 1 && c.status !== 'saved_awaiting_delivery').length;
+    const needsAttention = convs.filter((c) => c.needs_attention === 1).length;
     const resolved = convs.filter((c) => Boolean(c.resolved_at)).length;
 
     const rescuePct = contacted > 0 ? Math.round((savedAwaiting / contacted) * 1000) / 10 : 0;
@@ -589,13 +593,13 @@ function createApp(overrides = {}) {
               (SELECT m.id FROM messages m WHERE m.conversation_id = c.conversation_id ORDER BY m.id DESC LIMIT 1) AS last_message_id
             FROM conversations c
             ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-            ORDER BY c.needs_attention DESC, c.updated_at DESC LIMIT 200
+            ORDER BY c.needs_attention DESC, CASE WHEN c.needs_attention = 1 THEN COALESCE(c.flagged_at, c.updated_at) END ASC, c.updated_at DESC LIMIT 200
           `;
           const rows = db.db.prepare(sql).all(...params);
           return sendJson(res, 200, { conversations: rows.map(sanitizeConversation) });
         }
 
-        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|checked|remind|delivery-day-reminder|call|flag-wrong-reschedule))?$/);
+        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|resolve|remind|delivery-day-reminder|call|flag-wrong-reschedule))?$/);
         if (opsConvMatch) {
           const convId = decodeURIComponent(opsConvMatch[1]);
           const action = opsConvMatch[2] || '';
@@ -606,6 +610,7 @@ function createApp(overrides = {}) {
           if (!action && method === 'GET') {
             return sendJson(res, 200, {
               conversation: sanitizeConversation(conv),
+              quick_replies: teamReplies({ lang: conv.language || 'en', ticket: conv.ticket_no }),
               chat_url: `/chat/${conv.conversation_id}?token=${conv.customer_token}`,
               shipment: ndr
                 ? {
@@ -659,25 +664,34 @@ function createApp(overrides = {}) {
             return sendJson(res, 200, { ok: true, human_takeover: false });
           }
 
-          if (action === 'checked' && method === 'POST') {
-            db.updateConversation(convId, { needs_attention: 0, attention_message: null, ...(conv.status === 'needs_attention' ? { status: 'active' } : {}) });
-            db.addTimeline({ ndrId: conv.ndr_id, awb: conv.awb, conversationId: convId, eventType: 'MARKED_CHECKED', detail: `Checked by ${opsUser}`, sentToCourier: false });
-            return sendJson(res, 200, { ok: true });
-          }
-
-          if (action === 'reply' && method === 'POST') {
+          // reply: send and stay open. resolve: send or note a phone call, then close the request.
+          if ((action === 'reply' || action === 'resolve') && method === 'POST') {
             const body = await readJsonBody(req);
             const text = String(body.text || '').trim();
-            if (!text) return sendJson(res, 400, { error: 'text required' });
-            db.addMessage(convId, 'operator', text, text, { operator: opsUser });
-            db.addTimeline({
-              ndrId: conv.ndr_id,
-              awb: conv.awb,
-              conversationId: convId,
-              eventType: 'OPERATOR_REPLY',
-              detail: `Reply sent by ${opsUser}`,
-              sentToCourier: false,
-            });
+            const phoned = action === 'resolve' && body.how === 'phoned';
+            if (!text) return sendJson(res, 400, { error: phoned ? 'Write what was agreed on the call' : 'Write a reply first' });
+            if (!phoned) {
+              const phone = db.getNdrById(conv.ndr_id)?.customer_phone;
+              if (conv.state === 'OPTED_OUT' || (phone && db.isOptedOut(phone, conv.eval_tms_key))) {
+                return sendJson(res, 409, { error: 'This customer said STOP and must not be messaged' });
+              }
+              if (!checkOutgoingSafety(text).safe) {
+                return sendJson(res, 400, { error: 'Not sent: a message cannot promise a refund, discount, free or faster delivery' });
+              }
+              db.addMessage(convId, 'operator', text, text, { operator: opsUser });
+              db.addTimeline({ ndrId: conv.ndr_id, awb: conv.awb, conversationId: convId, eventType: 'OPERATOR_REPLY', detail: `Reply sent by ${opsUser}`, sentToCourier: false });
+            }
+            if (action === 'resolve') {
+              const closedChat = ['OPTED_OUT', 'CLOSED_ABUSE'].includes(conv.state);
+              const booked = Boolean(JSON.parse(conv.confirmed_action_json || '{}').date);
+              const restore = closedChat || (conv.state !== 'HANDOFF_OPS' && conv.status !== 'needs_attention') ? {}
+                : booked ? { state: 'RESOLVED', status: 'saved_awaiting_delivery' } : { state: 'OPEN', status: 'active', outcome: null };
+              db.updateConversation(convId, {
+                needs_attention: 0, attention_reason: null, attention_message: null, unclear_count: 0,
+                human_takeover: 0, taken_over_by: null, ticket_closed_at: new Date().toISOString(), ...restore,
+              });
+              db.addTimeline({ ndrId: conv.ndr_id, awb: conv.awb, conversationId: convId, eventType: 'REQUEST_CLOSED', detail: phoned ? `Phoned by ${opsUser}: ${text.slice(0, 200)}` : `Answered and closed by ${opsUser}`, sentToCourier: false });
+            }
             return sendJson(res, 200, { ok: true });
           }
 
@@ -813,7 +827,7 @@ function createApp(overrides = {}) {
     const rows = db.db.prepare(`
       SELECT c.conversation_id, c.brand, c.first_message_at, c.last_reminder_at, c.call_started_at, c.call_status
       FROM conversations c
-      WHERE c.status = 'active' AND c.state = 'OPEN' AND c.eval_mode = 0 AND c.human_takeover = 0
+      WHERE c.status = 'active' AND c.state = 'OPEN' AND c.eval_mode = 0 AND c.human_takeover = 0 AND c.ticket_closed_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.conversation_id AND m.sender = 'customer')
       LIMIT 500
     `).all();

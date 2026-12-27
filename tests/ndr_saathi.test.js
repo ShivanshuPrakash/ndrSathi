@@ -586,3 +586,48 @@ describe('Flags, reminders and queued messages', () => {
     app.server.close();
   });
 });
+
+describe('Requests waiting for the team', () => {
+  const setup = async () => {
+    const app = createApp({ dbPath: ':memory:', geminiApiKey: '', tmsClient: { scheduleReattempt: async () => ({}), optOut: async () => ({}) } });
+    const conv = app.orchestrator.ingestNdrEvent(makeSampleNdr({ preferred_language: 'en' }), 'poll').conversation;
+    const id = conv.conversation_id;
+    const say = async (t) => (await app.orchestrator.handleCustomerMessage(id, t)).messages.map((m) => m.text).join(' ');
+    return { app, id, say, get: () => app.db.getConversationById(id) };
+  };
+
+  test('the customer gets a request number, a status on asking again, and can still book', async () => {
+    const { say, get } = await setup();
+    assert.match(await say('the product is damaged'), /request number is #1001/);
+    assert.match(await say('any update??'), /#1001 is still with our team/);
+    await say('tomorrow evening');
+    await say('yes');
+    assert.equal(get().status, 'saved_awaiting_delivery');
+    assert.equal(get().needs_attention, 1, 'the complaint stays open after booking');
+    assert.equal(get().attention_message, 'the product is damaged');
+  });
+
+  test('a request closes only with an answer, never by messaging an opted-out or promising a refund', async (t) => {
+    const { config } = require('../src/config');
+    const saved = config.opsPassword;
+    config.opsPassword = 'test-only';
+    const { app, id, say, get } = await setup();
+    t.after(() => { config.opsPassword = saved; app.server.close(); app.server.closeAllConnections(); });
+    await say('the product is damaged');
+    await new Promise((r) => app.server.listen(0, r));
+    const base = `http://127.0.0.1:${app.server.address().port}`;
+    const login = await fetch(`${base}/api/ops/login`, { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'test-only' }) });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const call = async (action, body) => fetch(`${base}/api/ops/conversations/${id}/${action}`, { method: 'POST', headers: { cookie }, body: JSON.stringify(body) });
+    assert.equal((await call('resolve', { text: '' })).status, 400);
+    assert.equal((await call('resolve', { text: 'We will give you a refund' })).status, 400);
+    assert.equal(get().needs_attention, 1);
+    assert.equal((await call('resolve', { how: 'reply', text: 'We have recorded your issue.' })).status, 200);
+    assert.equal(get().needs_attention, 0);
+    assert.equal(get().state, 'OPEN');
+    app.runReminderCycle(new Date(Date.now() + 86400000), { delaySeconds: 1 });
+    assert.equal(get().needs_attention, 0, 'a closed request is not flagged again');
+    await say('STOP');
+    assert.equal((await call('reply', { text: 'Hello' })).status, 409);
+  });
+});

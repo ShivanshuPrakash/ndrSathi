@@ -103,7 +103,25 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
   async function handleCustomerMessage(conversationId, rawText, opts = {}) {
     const before = db.getConversationById(conversationId);
     const out = await processCustomerMessage(conversationId, rawText, opts);
-    const after = db.getConversationById(conversationId);
+    let after = db.getConversationById(conversationId);
+    // A complaint stays open after a booking: only the team can close it
+    if (before.needs_attention && before.attention_reason === 'out_of_scope' && !after.needs_attention && after.state !== 'OPTED_OUT') {
+      after = db.updateConversation(conversationId, {
+        needs_attention: 1,
+        attention_reason: before.attention_reason,
+        attention_message: before.attention_message,
+        flagged_at: before.flagged_at,
+      });
+      out.conversation = after;
+    }
+    // Every chat handed to the team gets a number the customer can refer to
+    if (after.state === 'HANDOFF_OPS' && !after.human_takeover && (!after.ticket_no || after.ticket_closed_at)) {
+      const ticket = db.db.prepare('SELECT COALESCE(MAX(ticket_no), 1000) + 1 AS n FROM conversations').get().n;
+      after = db.updateConversation(conversationId, { ticket_no: ticket, ticket_closed_at: null });
+      const sent = safeBotSend(after, templates.requestStatus({ lang: after.language || 'en', ticket, from: config.quietHoursEnd, to: config.quietHoursStart }), { action: 'ticket' });
+      out.messages = [...(out.messages || []), sent];
+      out.conversation = after;
+    }
     // Keep the words that raised the flag, not whatever was typed afterwards
     if (after.needs_attention && (!after.attention_message || after.attention_reason !== before.attention_reason)) {
       db.updateConversation(conversationId, { attention_message: String(rawText || '').slice(0, 300) });
@@ -248,6 +266,13 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     }
     if (['unclear', 'redirect'].includes(effectiveIntent) && isOutOfScope(rawText)) {
       return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'out_of_scope', detail: 'Customer needs help the bot cannot give', reply, outgoing });
+    }
+
+    // Still waiting for the team: say where the request stands instead of repeating the handover
+    const waiting = conv.state === 'HANDOFF_OPS' || (conv.needs_attention && conv.attention_reason === 'out_of_scope');
+    if (waiting && conv.ticket_no && !conv.ticket_closed_at && ['unclear', 'redirect'].includes(effectiveIntent)) {
+      reply(templates.requestStatus({ lang, ticket: conv.ticket_no, from: config.quietHoursEnd, to: config.quietHoursStart, repeat: true }), { action: 'request_status' });
+      return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conversationId) };
     }
 
     // After a booking is done, "ok thanks" must not reopen the case or push it to ops
@@ -540,12 +565,6 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         prefs = [{ dayOffset: llmHint.day_offset ?? 1, slot: llmHint.slot || prevSlot }];
       }
       return proposeReattempt({ conv: { ...conv, language: lang }, ndr, parsed: { ...parsed, preferences: prefs }, now, reply, outgoing });
-    }
-
-    // Already with the team: acknowledge briefly instead of repeating the handover
-    if (conv.state === 'HANDOFF_OPS') {
-      reply(templates.teamHasIt({ lang }), { action: 'team_has_it' });
-      return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conversationId) };
     }
 
     // 13. Unclear reply -> ask once more, then hand to ops
@@ -943,7 +962,8 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     const ndr = db.getNdrById(conv.ndr_id);
     // A case already waiting for the team is reopened, so the bot can finish it on the call
     if (conv.state === 'HANDOFF_OPS') {
-      db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, needs_attention: 0, attention_reason: null, unclear_count: 0 });
+      const clear = conv.attention_reason === 'out_of_scope' ? {} : { needs_attention: 0, attention_reason: null };
+      db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, unclear_count: 0, ...clear });
     }
     const line = callLine(conv, ndr, conv.call_purpose);
     return safeBotSend(conv, line.text, { type: 'call', spoken: line.spoken, spoken_lang: line.spokenLang });

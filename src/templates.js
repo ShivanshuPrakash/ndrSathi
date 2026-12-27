@@ -396,13 +396,45 @@ function callScript({ lang, reasonCode, brand }) {
   }[l];
 }
 
-function teamHasIt({ lang }) {
+// What a waiting customer is told. No promise about the result or an exact time.
+function requestStatus({ lang, ticket, from, to, repeat }) {
+  const l = langOrDefault(lang);
+  const a = from % 12 || 12;
+  const b = to % 12 || 12;
   return {
-    en: 'Noted. Our team can see your message and will reply here.',
-    hi: 'ठीक है। हमारी टीम आपका संदेश देख सकती है और यहीं जवाब देगी।',
-    hinglish: 'Theek hai. Hamari team aapka message dekh sakti hai aur yahin reply karegi.',
-    ta: 'சரி. எங்கள் குழு உங்கள் செய்தியைப் பார்க்க முடியும், இங்கேயே பதிலளிப்பார்கள்.',
-  }[langOrDefault(lang)];
+    en: `${repeat ? `Your request #${ticket} is still with our team.` : `Your request number is #${ticket}.`} The team replies between ${a} AM and ${b} PM. You can still book a delivery day here.`,
+    hi: `${repeat ? `आपका अनुरोध #${ticket} अभी हमारी टीम के पास है।` : `आपका अनुरोध नंबर #${ticket} है।`} टीम सुबह ${a} से रात ${b} बजे के बीच जवाब देती है। डिलीवरी का दिन आप यहीं बुक कर सकते हैं।`,
+    hinglish: `${repeat ? `Aapki request #${ticket} abhi hamari team ke paas hai.` : `Aapka request number #${ticket} hai.`} Team subah ${a} se raat ${b} baje ke beech jawab deti hai. Delivery ka din aap yahin book kar sakte hain.`,
+    ta: `${repeat ? `உங்கள் கோரிக்கை #${ticket} இன்னும் எங்கள் குழுவிடம் உள்ளது.` : `உங்கள் கோரிக்கை எண் #${ticket}.`} குழு காலை ${a} முதல் இரவு ${b} மணி வரை பதிலளிக்கும். டெலிவரி நாளை இங்கேயே பதிவு செய்யலாம்.`,
+  }[l];
+}
+
+// Ready-made answers for the team. None promises a refund, discount or faster delivery.
+function teamReplies({ lang, ticket }) {
+  const l = langOrDefault(lang);
+  const n = ticket ? ` #${ticket}` : '';
+  return {
+    en: [
+      ['Ask for details', 'Thank you for waiting. Could you describe the problem in a few words?'],
+      ['Issue recorded', `We have recorded your issue${n} and will share it with the seller.`],
+      ['Offer to book', 'Tell us a delivery day and time here and we will book it.'],
+    ],
+    hi: [
+      ['Ask for details', 'इंतज़ार के लिए धन्यवाद। क्या आप समस्या थोड़े शब्दों में बता सकते हैं?'],
+      ['Issue recorded', `हमने आपकी समस्या${n} दर्ज कर ली है और विक्रेता को बताएँगे।`],
+      ['Offer to book', 'डिलीवरी का दिन और समय यहाँ बताइए, हम बुक कर देंगे।'],
+    ],
+    hinglish: [
+      ['Ask for details', 'Wait karne ke liye dhanyavaad. Problem thode shabdon mein batayenge?'],
+      ['Issue recorded', `Humne aapki problem${n} note kar li hai aur seller ko batayenge.`],
+      ['Offer to book', 'Delivery ka din aur time yahan batayein, hum book kar denge.'],
+    ],
+    ta: [
+      ['Ask for details', 'காத்திருந்ததற்கு நன்றி. பிரச்சனையைச் சுருக்கமாகச் சொல்ல முடியுமா?'],
+      ['Issue recorded', `உங்கள் பிரச்சனையை${n} பதிவு செய்துள்ளோம், விற்பனையாளரிடம் தெரிவிப்போம்.`],
+      ['Offer to book', 'டெலிவரி நாள் மற்றும் நேரத்தை இங்கே சொல்லுங்கள், பதிவு செய்கிறோம்.'],
+    ],
+  }[l].map(([label, text]) => ({ label, text }));
 }
 
 function askReminder({ lang }) {
@@ -507,7 +539,8 @@ module.exports = {
   pastCutoffHandoff,
   callScript,
   deliveryDayReminder,
-  teamHasIt,
+  requestStatus,
+  teamReplies,
   askReminder,
   reminderSet,
   reminderCallScript,

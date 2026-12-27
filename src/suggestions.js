@@ -30,7 +30,7 @@ function suggestionsFor(conv, now = new Date()) {
   if (conv && conv.state === 'RESOLVED' && conv.reminder_offer === 'asked' && !conv.human_takeover) {
     return (REMINDER[conv.language] || REMINDER.en).map(([label, text]) => ({ label, text }));
   }
-  if (!conv || conv.human_takeover || ['OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS', 'RESOLVED'].includes(conv.state)) return [];
+  if (!conv || conv.human_takeover || ['OPTED_OUT', 'CLOSED_ABUSE', 'RESOLVED'].includes(conv.state)) return [];
   const lang = WORDS[conv.language] ? conv.language : 'en';
   const w = WORDS[lang];
   const btn = ([label, text]) => ({ label, text });

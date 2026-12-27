@@ -167,7 +167,7 @@ function makeDb(dbPath) {
   `);
 
   // Columns added after the first release, so an existing database keeps working.
-  for (const column of ['call_status TEXT', 'call_started_at TEXT', 'call_purpose TEXT', 'attention_message TEXT', 'reminder_offer TEXT', 'reminder_due_at TEXT']) {
+  for (const column of ['call_status TEXT', 'call_started_at TEXT', 'call_purpose TEXT', 'attention_message TEXT', 'reminder_offer TEXT', 'reminder_due_at TEXT', 'ticket_no INTEGER', 'flagged_at TEXT', 'ticket_closed_at TEXT']) {
     try { db.exec(`ALTER TABLE conversations ADD COLUMN ${column}`); } catch {}
   }
 
@@ -524,6 +524,12 @@ function makeDb(dbPath) {
   }
 
   function updateConversation(conversationId, fields) {
+    // flagged_at is when the wait for a person started
+    if (fields.needs_attention === 1 && !('flagged_at' in fields) && !getConversationById(conversationId)?.flagged_at) {
+      fields = { ...fields, flagged_at: nowIso() };
+    } else if (fields.needs_attention === 0) {
+      fields = { ...fields, flagged_at: null };
+    }
     const keys = Object.keys(fields);
     if (!keys.length) return getConversationById(conversationId);
     const sets = keys.map((k) => `${k} = ?`);

@@ -45,6 +45,7 @@ These are targets, not measured results.
 | 📞 Manual **Call customer** button in the console | ✅ Browser demo |
 | WhatsApp-style send: instant bubble, ticks, typing dots | ✅ Working |
 | Red flag and alert when a chat needs a person | ✅ Working, tested |
+| Request number, waiting timer, close only with an answer | ✅ Working, tested |
 | Delivery reminder by message or call, as the customer chooses | ✅ Working, tested |
 | Gemini voice on calls, browser voice as fallback | 🟡 Tested with a stand-in, not with a live key |
 | Voice note with transcript check | ✅ Depends on browser speech support |
@@ -79,7 +80,7 @@ These are targets, not measured results.
 <td align="center"><img src="docs/images/chat-reminder.jpg" alt="Reminder choice" width="300"><br><b>Reminder choice after booking</b></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/ops-flag.jpg" alt="Chat flagged for a person"><br><b>Needs a person:</b> alert bar, reason and the customer's words</td>
+<td colspan="2"><img src="docs/images/ops-flag.jpg" alt="Chat flagged for a person"><br><b>Needs a person:</b> waiting time, request number and ready replies</td>
 </tr>
 </table>
 
@@ -182,7 +183,13 @@ flowchart TD
 | Another language script, such as Bengali or Telugu | Handed over |
 | Abuse, failed booking, no reply | Handed over |
 
-The console shows a red alert bar, the reason and the customer's words. **Mark as checked** clears it.
+The console shows a red alert bar, the reason, the customer's words, how long they have waited and a request number.
+
+- The customer gets the request number, can ask for its status, and can still book a delivery day.
+- A complaint stays open after a booking.
+- The team closes a request only by **sending a reply** or **noting a phone call**. Ready-made replies are offered.
+- Team replies cannot promise a refund or discount, and are never sent to a customer who said `STOP`.
+- Requests waiting longer than 30 minutes (`REPLY_TARGET_MINUTES`) show as overdue.
 
 ## ⏰ Delivery reminder
 
@@ -213,7 +220,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 | Plain HTML, CSS, JavaScript | Fast pages for chat and console |
 | Web Speech API | Voice note and demo call |
 | Gemini API (optional) | Fallback for unclear replies, call voice |
-| `node:test` | 26 tests |
+| `node:test` | 28 tests |
 | Docker, Render | Deployment |
 
 ---
@@ -235,7 +242,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 | GET | `/api/ops/metrics` · `/conversations` · `/conversations/{id}` | Console data |
 | POST | `/api/ops/conversations/{id}/call` | Call the customer |
 | POST | `/api/ops/conversations/{id}/takeover` · `/release` · `/reply` | Human takeover |
-| POST | `/api/ops/conversations/{id}/checked` | Clear a flag |
+| POST | `/api/ops/conversations/{id}/resolve` | Reply or note a call, then close the request |
 | POST | `/api/ops/poll-now` · `/seed-demo` | Fetch orders, create a demo order |
 
 Eval hooks need `ENABLE_EVAL_HOOKS=true`. Request and response shapes:
@@ -292,6 +299,7 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 | `OPS_PASSWORD`, `OPS_SESSION_SECRET` | Console security |
 | `GEMINI_API_KEY` | Optional AI fallback |
 | `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE` | Call voice (optional) |
+| `REPLY_TARGET_MINUTES` | When a waiting request counts as overdue (default 30) |
 | `ENABLE_EVAL_HOOKS` | Turn on the test hooks |
 | `NO_REPLY_DELAY_SECONDS` | Demo timing for reminder and call (`0` = normal) |
 | `CALL_RING_SECONDS` | How long a call rings (default 60) |
@@ -302,7 +310,7 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
 | Check | Result |
 |---|---|
-| `npm test` | 26 / 26 |
+| `npm test` | 28 / 28 |
 | Sample conversations from the pilot pack | 300 / 300 |
 | Extra hard messages (written by us) | 97 / 100 |
 

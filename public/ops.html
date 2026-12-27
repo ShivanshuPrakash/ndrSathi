@@ -67,6 +67,12 @@
   .item-flag { margin-top:6px; font-size:12px; color:var(--bad); font-weight:600; overflow-wrap:anywhere; }
   .flag-box { border:1px solid #f3c4c0; border-left:4px solid var(--bad); background:var(--badbg); border-radius:10px; padding:12px 14px; display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap; font-size:13px; }
   .flag-box b { color:var(--bad); }
+  .flag-box { display:block; }
+  .flag-head { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 6px; }
+  .flag-box textarea { width:100%; min-height:62px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; background:#fff; resize:vertical; }
+  .flag-actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .item.late { background:#fbdada; border-left-width:6px; }
   #attnBar { display:block; width:100%; text-align:left; margin-bottom:14px; background:var(--bad); color:#fff; padding:12px 16px; font-size:14px; }
   .pill.newmsg { background:var(--accent-d); color:#fff; }
   .pill.local { background:#fff; color:var(--muted); border:1px dashed #cbd5e1; }
@@ -208,7 +214,7 @@
     const STATUSES = { active:'Waiting for customer', saved_awaiting_delivery:'Booked, waiting for delivery', needs_attention:'Needs a person', closed_rto:'Returning to seller', closed:'Customer opted out' };
     const LANGS = { en:'English', hi:'Hindi', hinglish:'Hinglish', ta:'Tamil' };
     const SENDERS = { bot:'Bot', customer:'Customer', operator:'Team' };
-    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', REMINDER_CHOICE:'Reminder choice', NEEDS_PERSON:'Passed to the team', MARKED_CHECKED:'Checked by the team', CALL_STARTED:'Calling customer', CALL_ANSWERED:'Call answered', CALL_DECLINED:'Call declined', CALL_MISSED:'Call missed', NO_REPLY_HANDOFF:'No reply, sent to team' };
+    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', REMINDER_CHOICE:'Reminder choice', NEEDS_PERSON:'Passed to the team', REQUEST_CLOSED:'Request closed', CALL_STARTED:'Calling customer', CALL_ANSWERED:'Call answered', CALL_DECLINED:'Call declined', CALL_MISSED:'Call missed', NO_REPLY_HANDOFF:'No reply, sent to team' };
     const eventName = (t) => EVENTS[t] || t.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
     let toastTimer;
     function toast(msg) {
@@ -277,6 +283,7 @@
     });
 
     const WHY = { not_understood:'Bot could not understand', unclear:'Bot could not understand', out_of_scope:'Outside what the bot can do', unsupported_language:'Language the bot does not speak', abuse:'Abusive message', no_reply:'Customer has not replied', failed_write:'Booking could not be saved', tms_write_failed:'Opt-out could not be saved', pincode_check_failed:'Pincode could not be checked', change_after_cutoff:'Change asked after cut-off time' };
+    const waitLabel = (min) => min < 1 ? 'less than a minute' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
     let lastAttention = null;
     function showAttention(count) {
       const bar = document.getElementById('attnBar');
@@ -338,10 +345,10 @@
           }
         }
         const hasNewCustomerMsg = c.last_message_sender === 'customer' && (c.last_message_id || 0) > (seenMessageIds.get(c.conversation_id) || 0);
-        return `<div class="item ${c.needs_attention ? 'flag' : ''} ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
+        return `<div class="item ${c.needs_attention ? 'flag' : ''} ${c.overdue ? 'late' : ''} ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
           <div class="item-top"><span>${esc(c.awb)}</span><span style="display:flex; gap:4px;">${hasNewCustomerMsg ? '<span class="pill newmsg">new message</span>' : ''}<span class="pill ${pillCls}">${esc(STATUSES[c.status] || c.status)}</span></span></div>
           <div class="item-sub"><span>${esc(c.brand)}</span>·<span>${esc(REASONS[c.reason_code] || c.reason_code)}</span>·<span>${esc(LANGS[c.language] || 'Language not known')}</span>${c.human_takeover ? '<span class="pill attn">Person handling</span>' : ''}</div>
-          ${c.needs_attention ? `<div class="item-flag">⚠ ${esc(WHY[c.attention_reason] || 'Needs a person')}${c.attention_message ? `: “${esc(c.attention_message.slice(0, 60))}”` : ''}</div>` : ''}
+          ${c.needs_attention ? `<div class="item-flag">⚠ ${esc(WHY[c.attention_reason] || 'Needs a person')}${c.attention_message ? `: “${esc(c.attention_message.slice(0, 60))}”` : ''}</div><div class="item-sub">Waiting ${waitLabel(c.waiting_minutes)}${c.ticket_no ? ` · #${esc(c.ticket_no)}` : ''}${c.overdue ? ' · overdue' : ''}</div>` : ''}
         </div>`;
       }).join('');
       el.querySelectorAll('.item').forEach(row => row.addEventListener('click', () => loadDetail(row.dataset.id)));
@@ -368,13 +375,34 @@
       const tlKey = `${id}:${tl.length}:${tl.length ? tl[tl.length - 1].id : 0}`;
       const pane = document.getElementById('detailPane');
       const flagHtml = c.needs_attention
-        ? `<div class="flag-box"><div><b>⚠ Needs a person: ${esc(WHY[c.attention_reason] || 'please check')}</b>${c.attention_message ? `<div>Customer wrote: “${esc(c.attention_message)}”</div>` : ''}</div><button class="btn-secondary" id="checkedBtn">Mark as checked</button></div>`
+        ? `<div class="flag-box">
+            <div class="flag-head"><b>⚠ Needs a person: ${esc(WHY[c.attention_reason] || 'please check')}</b><span><span id="waitText"></span>${c.ticket_no ? ` · Request #${esc(c.ticket_no)}` : ''}</span></div>
+            ${c.attention_message ? `<div>Customer wrote: “${esc(c.attention_message)}”</div>` : ''}
+            <div class="chips">${(d.quick_replies || []).map((q) => `<button type="button" class="btn-secondary quick" data-text="${esc(q.text)}">${esc(q.label)}</button>`).join('')}</div>
+            <textarea id="caseText" aria-label="Reply to the customer, or a note about your phone call" placeholder="Reply to the customer, or note what was agreed on the phone"></textarea>
+            <div class="flag-actions">
+              <button class="btn-primary" data-act="resolve" data-how="reply">Send reply and close</button>
+              <button class="btn-secondary" data-act="reply">Send reply, keep open</button>
+              <button class="btn-secondary" data-act="resolve" data-how="phoned">I phoned them: close</button>
+            </div>
+          </div>`
         : '';
       const wireFlag = () => {
-        const btn = document.getElementById('checkedBtn');
-        if (btn) btn.onclick = async () => { await api(`/api/ops/conversations/${id}/checked`, { method:'POST' }); await loadDetail(id); loadList(); loadMetrics(); };
+        const box = document.getElementById('flagWrap');
+        box.querySelectorAll('.quick').forEach((q) => q.onclick = () => { document.getElementById('caseText').value = q.dataset.text; });
+        box.querySelectorAll('[data-act]').forEach((btn) => btn.onclick = async () => {
+          const field = document.getElementById('caseText');
+          const r = await api(`/api/ops/conversations/${id}/${btn.dataset.act}`, { method:'POST', body: JSON.stringify({ text: field.value, how: btn.dataset.how }) });
+          if (r.error) { toast(r.error); return; }
+          field.value = '';
+          toast(btn.dataset.act === 'resolve' ? 'Closed.' : 'Reply sent. The request is still open.');
+          await loadDetail(id, { isAutoRefresh: true }); loadList(); loadMetrics();
+        });
       };
-
+      const showWait = () => {
+        const el = document.getElementById('waitText');
+        if (el) el.textContent = `Waiting ${waitLabel(c.waiting_minutes)}${c.overdue ? ' (overdue)' : ''}`;
+      };
       // Incremental update when the same conversation is already open (preserves half-typed reply & scroll position!)
       if (isAutoRefresh && detailConvId === id && document.getElementById('chatBox')) {
         const chatBox = document.getElementById('chatBox');
@@ -385,6 +413,7 @@
         }
         const flagWrap = document.getElementById('flagWrap');
         if (flagWrap && flagWrap.dataset.html !== flagHtml) { flagWrap.dataset.html = flagHtml; flagWrap.innerHTML = flagHtml; wireFlag(); }
+        showWait();
         if (msgKey !== lastRenderedMsgKey) {
           const stick = isNearBottom(chatBox);
           chatBox.innerHTML = msgs.map(m =>
@@ -443,7 +472,7 @@
             <button class="btn-secondary" id="vcBtn" title="Rings the customer chat page. No phone number is dialled">📞 Call customer</button>
           </div>
         </div>
-        <div id="flagWrap">${flagHtml}</div>
+        <div id="flagWrap"></div>
         <div class="detail-cols">
           <div>
             <div class="mlabel" style="margin-bottom:6px;">Conversation</div>
@@ -470,7 +499,8 @@
         </div>
       `;
 
-      wireFlag();
+      const wrap = document.getElementById('flagWrap');
+      wrap.dataset.html = flagHtml; wrap.innerHTML = flagHtml; wireFlag(); showWait();
       const chatBox = document.getElementById('chatBox');
       if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
 
@@ -490,8 +520,10 @@
         e.preventDefault();
         const text = document.getElementById('opReplyText').value.trim();
         if (!text) return;
-        await api(`/api/ops/conversations/${id}/reply`, { method:'POST', body: JSON.stringify({ text }) });
-        loadDetail(id);
+        const r = await api(`/api/ops/conversations/${id}/reply`, { method:'POST', body: JSON.stringify({ text }) });
+        if (r.error) { toast(r.error); return; }
+        document.getElementById('opReplyText').value = '';
+        loadDetail(id, { isAutoRefresh: true });
       };
       document.getElementById('flagWrongBtn').onclick = async () => {
         const customer_said = prompt('What did the customer say?');

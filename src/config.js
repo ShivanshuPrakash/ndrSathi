@@ -63,6 +63,8 @@ const config = {
   // For demos and video recording: seconds of silence before each follow-up step. 0 = use brand settings.
   noReplyDelaySeconds: intEnv('NO_REPLY_DELAY_SECONDS', 0),
   callRingSeconds: intEnv('CALL_RING_SECONDS', 60),
+  // A flagged chat waiting longer than this is shown as overdue
+  replyTargetMinutes: intEnv('REPLY_TARGET_MINUTES', 30),
   quietHoursStart: intEnv('QUIET_HOURS_START', 21),
   quietHoursEnd: intEnv('QUIET_HOURS_END', 9),
   costPerChatInr: floatEnv('COST_PER_CHAT_INR', 1.5),
