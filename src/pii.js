@@ -6,7 +6,7 @@
  * Address extraction happens locally via deterministic regexes (never sent to LLM).
  */
 
-const PHONE_REGEX = /(?:\+?91[\s\-]?)?[6-9]\d{9}\b/g;
+const PHONE_REGEX = /(?:\+?91[\s\-]?)?\b[6-9]\d{4}[\s\-]?\d{5}\b/g;
 const EMAIL_REGEX = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g;
 const PINCODE_REGEX = /\b[1-9]\d{4,6}\b/g;
 
@@ -42,7 +42,7 @@ function maskPii(text, ctx = {}) {
 
   // Legal: no addresses in third-party AI logs. Partial regex masking misses Indian address styles,
   // so an address-like message is withheld entirely (addresses are parsed locally anyway).
-  if (/\b[1-9]\d{5}\b|\b(flat|house|plot|apartments?|sector|nagar|colony|road|lane|street|gali|marg|vihar|puram|near|opposite|behind|ke paas)\b|घर|फ्लैट|मकान|गली|नगर|रोड|मार्ग|के पास|வீடு|தெரு|நகர்|சாலை|அருகில்|எதிரில்/i.test(out)) {
+  if (/\b[1-9]\d{5}\b|\b(flat|house|plot|apartments?|sector|nagar|colony|road|lane|street|gali|marg|vihar|puram|layout|residency|heights|towers?|enclave|society|phase|villa|complex|chowk|near|opposite|behind|ke paas)\b|घर|फ्लैट|मकान|गली|नगर|रोड|मार्ग|के पास|வீடு|தெரு|நகர்|சாலை|அருகில்|எதிரில்/i.test(out)) {
     return '[ADDRESS_MESSAGE]';
   }
 
@@ -106,6 +106,11 @@ function extractAddressLocally(rawText, defaultCity = '') {
   if (pincode) {
     cleaned = cleaned.replace(new RegExp(`[,\\s]*${escapeRegex(pincode)}\\s*$`), '').trim();
   }
+
+  // "correct pincode is 400076" carries no street: keep the one on the order
+  cleaned = cleaned.replace(/^(?:it'?s|it is)\s+/i, '');
+  const filler = /\b(the|my|correct|right|new|actual|pin\s*code|pincode|pin|is|it'?s|it|should|be|sahi|hai|mera)\b|सही|पिन\s*कोड|पिनकोड|है|मेरा|சரியான|பின்கோடு|\d+|[\s,.:\-।]+/gi;
+  if (!cleaned.replace(filler, '')) cleaned = '';
 
   const hasAddressHint =
     Boolean(pincode) ||

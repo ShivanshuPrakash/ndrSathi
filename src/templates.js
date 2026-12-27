@@ -96,25 +96,25 @@ function confirmReattempt({ lang, date, slot, adjusted, adjustReason, alternativ
   const reasonPrefix = adjusted
     ? {
         sunday: {
-          en: 'Sundays are not available for delivery. The nearest available slot is ',
+          en: 'Sundays are not available for delivery. Here is the nearest available slot. ',
           hi: 'रविवार को डिलीवरी उपलब्ध नहीं है। सबसे नज़दीकी उपलब्ध समय है: ',
           hinglish: 'Sunday ko delivery nahi hoti. Sabse nazdeeki available slot hai: ',
           ta: 'ஞாயிற்றுக்கிழமை டெலிவரி இல்லை. அருகிலுள்ள கிடைக்கும் நேரம்: ',
         }[l],
         slot_passed: {
-          en: 'That slot has already passed. The nearest available slot is ',
+          en: 'That slot has already passed. Here is the nearest available slot. ',
           hi: 'वह समय निकल चुका है। सबसे नज़दीकी उपलब्ध समय है: ',
           hinglish: 'Woh slot nikal chuka hai. Sabse nazdeeki available slot hai: ',
           ta: 'அந்த நேரம் முடிந்துவிட்டது. அருகிலுள்ள கிடைக்கும் நேரம்: ',
         }[l],
         date_out_of_range: {
-          en: 'We can only schedule from today to 3 days ahead (no Sundays). The nearest available slot is ',
+          en: 'We can only schedule from today to 3 days ahead (no Sundays). Here is the nearest available slot. ',
           hi: 'हम आज से 3 दिन के अंदर (रविवार छोड़कर) ही शेड्यूल कर सकते हैं। सबसे नज़दीकी उपलब्ध समय है: ',
           hinglish: 'Hum aaj se 3 din tak (Sunday chhodkar) hi schedule kar sakte hain. Sabse nazdeeki slot hai: ',
           ta: 'இன்று முதல் 3 நாட்களுக்குள் (ஞாயிறு தவிர) மட்டுமே பதிவு செய்ய முடியும். அருகிலுள்ள நேரம்: ',
         }[l],
         date_in_past: {
-          en: 'That date has already passed. The nearest available slot is ',
+          en: 'That date has already passed. Here is the nearest available slot. ',
           hi: 'वह तारीख़ निकल चुकी है। सबसे नज़दीकी उपलब्ध समय है: ',
           hinglish: 'Woh date nikal chuki hai. Sabse nazdeeki slot hai: ',
           ta: 'அந்த தேதி முடிந்துவிட்டது. அருகிலுள்ள நேரம்: ',

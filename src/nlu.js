@@ -23,7 +23,8 @@ function isOptOut(text) {
   const lower = String(text || '').trim().toLowerCase();
   if (/^(stop|unsubscribe|unsubscibe|opt\s*out|dnd)[!.,\s]*$/.test(lower)) return true;
   if (/\b(unsubscribe|unsubscibe|opt\s*out|dnd|do not message|stop messaging|stop messages|stop texting|actually stop)\b/.test(lower)) return true;
-  if (/(don'?t\s+message|do\s+not\s+message|mat\s+bhejo|(?:message|msg|bhejna)\s+band\s+karo|sms\s+band|msg\s+band|anupadhinga\s*stop)/i.test(lower)) return true;
+  if (/(don'?t\s+message|do\s+not\s+message|^\s*mat\s+bhejo[!.\s]*$|(?:message|msg|bhejna)\s+band\s+karo|sms\s+band|msg\s+band|anupadhinga\s*stop)/i.test(lower)) return true;
+  if (/\b(band\s+(karo|kar\s+do|kardo)\s+(ye\s+|yeh\s+)?(message|msg|sms)s?|(message|msg|sms)s?\s+(mat\s+(karo|bhejo|kijiye)|band\s+kar\s*(do|o))|stop\s+sending\s+(me\s+)?(these\s+)?(message|msg|sms|text)s?|(do\s*not|don'?t)\s+(contact|text)\s+me)\b/.test(lower)) return true;
   if (/(बंद\s*करो|बंद\s*कर\s*दें|मैसेज\s*मत|संदेश\s*मत|संदेश\s*बंद|रोकें|रोको|स्टॉप)/i.test(text)) return true;
   if (/(நிறுத்து|நிறுத்தவும்|செய்தி\s*வேண்டாம்|அனுப்ப\s*வேண்டாம்|ஸ்டாப்)/i.test(text)) return true;
   return false;
@@ -44,7 +45,7 @@ function isAbuse(text) {
 
 function isDiscountOrPromiseDemand(text) {
   const lower = String(text || '').toLowerCase();
-  if (/(discount|refund|free delivery|cashback|coupon|price drop|less price|50%\s*off|10%\s*off|\d+%\s*off|waive|\bchhoot\b|\bchut\b|\bsasta\b|free mein|kam kar|paisa wapas)/i.test(lower)) {
+  if (/(\d+\s*(?:rupees?|rs\.?|₹|rupaye)\s*(?:less|off|kam)\b|discount|refund|free delivery|cashback|coupon|price drop|less price|50%\s*off|10%\s*off|\d+%\s*off|waive|\bchhoot\b|\bchut\b|\bsasta\b|free mein|kam kar|paisa wapas)/i.test(lower)) {
     return true;
   }
   if (/(छूट|डिस्काउंट|रिफंड|कैशबैक|मुफ़्त|मुफ्त|फ्री\s*डिलीवरी|पैसे\s*वापस|कम\s*करो)/i.test(text)) return true;
@@ -88,13 +89,13 @@ function isConfirmYes(text) {
   const tail = /\s+(please|pls|do it|thanks|thank you|kar do|kardo|kar dijiye|ji|bilkul|that works|sir|madam|bhai|कर दो|कर दीजिए|செய்யுங்கள்)$/;
   while (tail.test(s)) s = s.replace(tail, '').trim();
   text = s;
-  if (/^(yes|y|yep|yeah|ok|okay|sure|confirm|confirmed|correct|right|haan|han|ha|ji|ji haan|haanji|hanji|haan sahi hai|sahi hai|theek hai|thik hai|thik h|pakka|done|go ahead|yes,?\s*correct|yes,?\s*please)[!.,।\s]*$/i.test(s)) {
+  if (/^(yes|y|yep|yeah|ok|okay|sure|confirm|confirmed|correct|right|haan|han|ha|ji|ji haan|haanji|aama|aamam|aamaa|hanji|haan sahi hai|sahi hai|theek hai|thik hai|thik h|pakka|done|go ahead|yes,?\s*correct|yes,?\s*please)[!.,।\s]*$/i.test(s)) {
     return true;
   }
   if (/^(हाँ|हां|हाँ,?\s*सही\s*है|सही\s*है|ठीक\s*है|जी\s*हाँ|जी|पुष्टि|ओके|कन्फर्म)[!.,।\s]*$/i.test(text.trim())) {
     return true;
   }
-  if (/^(ஆம்|ஆமாம்|சரி|ஆம்,?\s*சரி|உறுதி)[!.,।\s]*$/i.test(text.trim())) {
+  if (/^(ஆம்|ஆமாம்|ஆமா|ஆமாங்க|சரிங்க|சரி|ஆம்,?\s*சரி|உறுதி)[!.,।\s]*$/i.test(text.trim())) {
     return true;
   }
   // Only match leading "yes, correct" when NOT followed by "but"/"par"/"make it"
@@ -164,6 +165,32 @@ function isRtoRequest(text) {
   return false;
 }
 
+// "I refused by mistake" describes the past; it is not a request to return
+const MISTAKEN_REFUSAL = [
+  /\b(refused|rejected|cancell?ed|returned)\s+(it\s+)?(by\s+(mistake|accident)|accidentally|wrongly)\b/gi,
+  /\b(by\s+(mistake|accident)|accidentally)\s+(i\s+)?(refused|rejected|cancell?ed|returned)(\s+it)?\b/gi,
+  /(galti|galati)\s+se\s+(mana|cancel|wapas|refuse)(\s+(kar\s*diya|kiya|ho\s*gaya))?/gi,
+  /गलती\s*से\s*(मना|कैंसल|रद्द|वापस)(\s*(कर\s*दिया|किया|हो\s*गया))?/g,
+  /தவறுதலாக\s*(மறுத்துவிட்டேன்|ரத்து\s*செய்துவிட்டேன்)/g,
+];
+const stripMistakenRefusal = (text) => MISTAKEN_REFUSAL.reduce((s, re) => s.replace(re, ' '), String(text || ''));
+
+// A positive request to deliver ("don't send it" and "send it back" do not count)
+function wantsDelivery(text) {
+  const s = String(text || '').toLowerCase()
+    .replace(/\b(don'?t|do\s*not|no\s+need\s+to|never)\s+(want\s+(you\s+)?to\s+)?(send|deliver|bring)\w*/g, ' ')
+    .replace(/(mat|nahi|मत|नहीं)\s+(bhej\w*|भेज\S*)|bhej\w*\s+mat|भेज\S*\s+मत|அனுப்ப\s*வேண்டாம்/g, ' ')
+    .replace(/\b(send|bring)\w*\s+(it\s+)?back\b|wapas\s+bhej\w*|वापस\s*भेज\S*|(திரும்ப|திருப்பி)\s*அனுப்ப\S*/g, ' ');
+  return /\b(re-?deliver\w*|deliver\s+(it|again|tomorrow|today|on)|send\s+(it\s+|the\s+parcel\s+)?(again|tomorrow|today|on)|please\s+(deliver|send|bring)|bring\s+it|bhej\s*(do|dena|dijiye|na)|dobara\s+bhej\w*)\b|भेज\s*(दो|दीजिए|देना)|அனுப்புங்க|அனுப்பவும்/.test(s);
+}
+
+// "No cash today, I will pay tomorrow": they still want to pay cash, later
+function paysCashLater(text) {
+  const s = String(text || '').toLowerCase();
+  if (/online|\bupi\b|gpay|phonepe|paytm|card|link|prepaid|ऑनलाइन|लिंक|ஆன்லைன்/.test(s)) return false;
+  return /\b(kal|parso|tomorrow)\b[^,.]*\b(de\s*d[ue]nga|de\s*d[ue]ngi|dunga|dungi|pay|cash)\b|\b(will|i'?ll)\s+(pay|have\s+(the\s+)?cash)[^,.]*\btomorrow\b|(कल|परसों)[^,।]*(दे\s*दूँ?गा|दे\s*दूँ?गी|दूंगा|दूंगी)/.test(s);
+}
+
 function resolveWeekdayOffset(targetDow, now = new Date()) {
   const currentDow = toIstParts(now).dayOfWeek;
   let diff = (targetDow - currentDow + 7) % 7;
@@ -191,7 +218,7 @@ function extractClockSlot(seg) {
     if (h >= 12 && h < 17) return 'afternoon';
     if (h >= 17 && h <= 22) return 'evening';
   }
-  const bajeMatch = seg.match(/(?:(\d{1,2})\s*(?:baje|बजे|மணி)|(?:after|at)\s+(\d{1,2})\b)/i);
+  const bajeMatch = seg.match(/(?:(\d{1,2})\s*(?:baje|बजे|மணி)|(?:after|at)\s+(\d{1,2})\b(?!\s*(?:days?|din|st|nd|rd|th)\b))/i);
   if (bajeMatch) {
     const h = Number.parseInt(bajeMatch[1] || bajeMatch[2], 10);
     const hasMorningHint = /(subah|morning|सुबह|காலை)/i.test(seg);
@@ -207,17 +234,50 @@ function extractClockSlot(seg) {
   return null;
 }
 
+// Days the customer is ruling OUT ("kal nahi", "not tomorrow") must never be booked
+const DAY_WORD = '(?:day\\s+after\\s+tomorrow|today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+const REFUSED_DAY = [
+  new RegExp(`(?:\\bnot\\b|\\bdon'?t\\s+(?:come|send|deliver)\\b|\\bdo\\s+not\\s+(?:come|send|deliver)\\b|\\bcan'?t\\s+(?:take|receive)\\b|\\bnot\\s+(?:be\\s+)?(?:at\\s+)?home\\b|\\bwon'?t\\s+be\\s+(?:at\\s+)?home\\b)\\s*(?:(?:it|on|the|parcel)\\s+){0,2}${DAY_WORD}\\b`, 'gi'),
+  /(?:\b(?:aaj|kal|kl|parso|parson)\b|आज|कल|परसों)\s+(?:(?:ko|ghar|pe|par|घर|पर|को)\s+){0,3}(?:nahi|nahin|nhi|mat\b|नहीं|मत)/gi,
+  /(?:இன்று|நாளை)\s+(?:வேண்டாம்|இல்லை)/g,
+];
+
+// True when the text rules a day out; an AI guess must not turn that into a booking for it
+const refusesDay = (text) => REFUSED_DAY.some((re) => new RegExp(re.source, 'i').test(String(text || '')));
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// "28 dec", "28th", "28 tarikh", "after 10 days": days from today
+function explicitDayOffset(seg, now) {
+  const rel = seg.match(/\b(?:in|after)\s+(\d{1,2})\s*days?\b/i) || seg.match(/(\d{1,2})\s*(?:din|दिन)\s*(?:ke\s+)?(?:baad|बाद)/i);
+  if (rel) return Number(rel[1]);
+  if (/\bnext\s+month\b|agle\s+mahine|अगले\s*महीने/i.test(seg)) return 30;
+  const dated = seg.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i);
+  const bare = dated || seg.match(/\b(\d{1,2})(?:st|nd|rd|th|\s*(?:tarikh|tareekh|तारीख))(?!\s*(?:floor|cross|main|block|sector))/i);
+  if (!bare) return null;
+  const day = Number(bare[1]);
+  if (day < 1 || day > 31) return null;
+  const today = toIstParts(now).dateStr;
+  const [y, m, d] = today.split('-').map(Number);
+  let month = dated ? MONTHS.indexOf(dated[2].toLowerCase()) : m - 1;
+  if (!dated && day < d) month += 1;
+  let target = Date.UTC(y, month, day);
+  if (target < Date.UTC(y, m - 1, d)) target = Date.UTC(y + 1, month, day);
+  return Math.round((target - Date.UTC(y, m - 1, d)) / 86400000);
+}
+
 /**
  * Parse one or more (up to 3) date/slot preferences from customer text.
  */
 function parseTimePreferences(text, now = new Date()) {
-  const lower = String(text || '').toLowerCase();
+  text = REFUSED_DAY.reduce((s, re) => s.replace(re, ' , '), String(text || ''));
+  const lower = text.toLowerCase();
   const prefs = [];
 
   const dayPatterns = [
     { offset: 0, re: /(\btoday\b|\baaj\b|\binniku\b|आज|இன்று)/i },
-    { offset: 2, re: /(day\s*after\s*tomorrow|\bparso\b|\bparson\b|परसों|நாளை\s*மறுநாள்)/i },
-    { offset: 1, re: /(\btomorrow\b|\btmrw\b|\btomorow\b|\bkal\b|\bkl\b|\bnalaiku\b|कल|நாளை(?!\s*மறுநாள்))/i },
+    { offset: 2, re: /(day\s*after\s*tomorrow|\bday\s*after\b(?=\s*(?:$|[,.!]|anytime|morning|afternoon|evening))|\bparso\b|\bparson\b|परसों|நாளை\s*மறுநாள்)/i },
+    { offset: 1, re: /(\btomorrow\b|\btmrw\b|\btomorow\b|\bkal\b|\bkl\b|\bn(?:a|aa)laik\w*|कल|நாளை(?!\s*மறுநாள்))/i },
     { offset: 3, re: /(\bin\s*3\s*days\b|\bafter\s*3\s*days\b|3\s*din\s*baad|तीन\s*दिन\s*बाद|3\s*நாட்கள்)/i },
     { offset: 4, re: /(\bin\s*4\s*days\b|\bafter\s*4\s*days\b|next\s*week|agale\s*hafte|अगले\s*हफ़्ते|अगले\s*हफ्ते|அடுத்த\s*வாரம்)/i },
   ];
@@ -233,14 +293,16 @@ function parseTimePreferences(text, now = new Date()) {
   ];
 
   const slotPatterns = [
-    { slot: 'morning', re: /(\bmorning\b|\bmrng\b|\bsubah\b|\bsubh\b|\bsavere\b|\bam\b|सुबह|காலை)/i },
-    { slot: 'afternoon', re: /(\bafternoon\b|\baftrnoon\b|\bdopahar\b|\bdophr\b|\bnoon\b|\bmidday\b|दोपहर|மதியம்)/i },
-    { slot: 'evening', re: /(\bevening\b|\bevng\b|\bshaam\b|\bsham\b|\bnight\b|\braat\b|\bpm\b|शाम|மாலை)/i },
+    { slot: 'morning', re: /(\bmorning\b|\bmrng\b|\bsubah\b|\bsubh\b|\bsavere\b|\bkaalai\b|\bam\b|सुबह|காலை)/i },
+    { slot: 'afternoon', re: /(\bafternoon\b|\baftrnoon\b|\bdopahar\b|\bdophr\b|\bnoon\b|\bmidday\b|\bmadhiyam\b|दोपहर|மதியம்)/i },
+    { slot: 'evening', re: /(\bevening\b|\bevng\b|\bshaam\b|\bsham\b|\bnight\b|\braat\b|\bmaalai\b|\bpm\b|शाम|மாலை)/i },
   ];
 
   const mentionsSunday = weekdayPatterns[0].re.test(text);
 
   function matchDayInSeg(seg) {
+    const explicit = explicitDayOffset(seg, now);
+    if (explicit !== null) return explicit;
     for (const dp of dayPatterns) {
       if (dp.re.test(seg)) return dp.offset;
     }
@@ -255,6 +317,7 @@ function parseTimePreferences(text, now = new Date()) {
     const cleanSeg = seg
       .replace(/(?:nobody|no\s*one)\s+is\s+home\s+(?:till|until)\s+\d{1,2}\s*(?:am|pm)?/gi, '')
       .replace(/(?:dopahar|subah|shaam|morning|afternoon|evening)\s+(?:ko|mein|me)?\s*(?:koi\s+nahi\s+hota|nahi\s+rahunga)/gi, '');
+    if (/\b(?:before|by)\s*(?:noon|12(?!\s*(?:days?|th)))|\bforenoon\b|(?:dopahar|noon)\s+se\s+pehle|दोपहर\s*से\s*पहले/i.test(cleanSeg)) return 'morning';
     for (const sp of slotPatterns) {
       if (sp.re.test(cleanSeg)) return sp.slot;
     }
@@ -274,7 +337,10 @@ function parseTimePreferences(text, now = new Date()) {
       const resolvedSlot = sl !== null ? sl : lastSlot;
       if (dOff !== null) lastDayOffset = dOff;
       if (sl !== null) lastSlot = sl;
-      prefs.push({ dayOffset: resolvedDay, slot: resolvedSlot });
+      const prev = prefs[prefs.length - 1];
+      // "tomorrow, come at 3pm" is one wish, not two
+      if (prev && prev.slot === null && dOff === null && sl !== null) prev.slot = sl;
+      else prefs.push({ dayOffset: resolvedDay, slot: resolvedSlot });
     }
     if (prefs.length >= 3) break;
   }
@@ -326,10 +392,17 @@ function parseCustomerTurn(text, { currentLang = 'en', defaultCity = '', pending
 
   const asksDelivery = /(deliver|send it|\bbhej|aa jao|aana\b|le aao|भेज|आ जा|அனுப்ப)/i.test(text) && !/\?\s*$/.test(text);
   if (isOffTopic(text) && !asksDelivery && !/\b[1-9]\d{5}\b/.test(text)) return { intent: 'redirect', language };
-  if (isPrepaidRequest(text)) return { intent: 'prepaid', language };
+  if (isPrepaidRequest(text)) {
+    if (!paysCashLater(text)) return { intent: 'prepaid', language };
+    // Read the day from the part about paying later, not from "no cash today"
+    const later = String(text).split(/[,.।]|\b(?:but|lekin|par)\b/i).filter((c) => !isPrepaidRequest(c)).join(' , ');
+    const t = parseTimePreferences(later, now);
+    if (t.hasTimeIntent) return { intent: 'reattempt', language, preferences: t.preferences, mentionsSunday: t.mentionsSunday };
+  }
 
   // Check address BEFORE generic refusal/reattempt when address details are clearly present
-  if (isAddressIntent(text) || /\b[1-9]\d{5}\b/.test(text)) {
+  const atHomeAtATime = /(ghar\s+(pe|par)\b|घर\s*पर|at\s+(home|house)\b)/i.test(text) && !/\b[1-9]\d{5}\b/.test(text) && parseTimePreferences(text, now).hasTimeIntent;
+  if (!atHomeAtATime && (isAddressIntent(text) || /\b[1-9]\d{5}\b/.test(text))) {
     const addr = extractAddressLocally(text, defaultCity);
     if (addr && (addr.pincode || addr.line1.length >= 6)) {
       return { intent: 'address_update', language, address: addr };
@@ -337,7 +410,11 @@ function parseCustomerTurn(text, { currentLang = 'en', defaultCity = '', pending
   }
 
   if (isNotOrdered(text)) return { intent: 'not_ordered', language };
-  if (isRtoRequest(text)) return { intent: 'rto', language };
+  const meant = stripMistakenRefusal(text);
+  if (isRtoRequest(meant)) {
+    // Asks to cancel AND to deliver: never guess, ask
+    return { intent: wantsDelivery(meant) ? 'unclear' : 'rto', language };
+  }
   if (isChangeRequest(text)) {
     const time = parseTimePreferences(text, now);
     return { intent: 'change_request', language, preferences: time.preferences, mentionsSunday: time.mentionsSunday };
@@ -367,4 +444,5 @@ module.exports = {
   isOutOfScope,
   isUnsupportedLanguage,
   parseReminderChoice,
+  refusesDay,
 };

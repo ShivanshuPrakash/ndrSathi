@@ -220,7 +220,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 | Plain HTML, CSS, JavaScript | Fast pages for chat and console |
 | Web Speech API | Voice note and demo call |
 | Gemini API (optional) | Fallback for unclear replies, call voice |
-| `node:test` | 28 tests |
+| `node:test` | 32 tests |
 | Docker, Render | Deployment |
 
 ---
@@ -310,7 +310,7 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
 | Check | Result |
 |---|---|
-| `npm test` | 28 / 28 |
+| `npm test` | 32 / 32 |
 | Sample conversations from the pilot pack | 300 / 300 |
 | Extra hard messages (written by us) | 97 / 100 |
 
