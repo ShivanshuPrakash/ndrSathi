@@ -90,6 +90,21 @@ The server compares the form with the `OPS_USERNAME` and `OPS_PASSWORD` environm
 | Wrong bookings and brand settings | **Wrong bookings**, **Brand Settings** |
 | Pull new orders from the TMS | **Fetch new orders** |
 
+### Try these in the customer chat
+
+Use a new demo order for each row.
+
+| Failure reason | Type | Expected |
+|---|---|---|
+| Customer unreachable | `tomorrow evening`, then `yes` | Re-attempt booked |
+| Address issue | `correct pincode is 400076`, then `yes` | Pincode updated |
+| Cash not ready | `send me the link I will pay by UPI`, then `yes` | Switch to prepaid |
+| Customer refused | `I don't want it`, then `yes` | Return confirmed |
+| Any | `the product was damaged` | Passed to a person |
+| Any (**test last**) | `STOP` | Opted out |
+
+`STOP` applies to the phone number, so later demo orders may stay silent after it.
+
 Metrics from demo orders are test data, not real delivery results.
 
 ---
