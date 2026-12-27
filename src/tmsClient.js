@@ -119,7 +119,7 @@ class TmsClient {
     return k;
   }
 
-  async _rawRequest({ method, path, body, apiKey, idempotencyKey, priority = 'high' }) {
+  async _rawRequest({ method, path, body, apiKey, idempotencyKey, priority = 'high', alreadyApplied = null }) {
     const key = this._resolveKey(apiKey);
     const url = `${this.baseUrl}${path}`;
     const headers = {
@@ -155,7 +155,13 @@ class TmsClient {
     };
 
     let lastErr = null;
+    let mayHaveApplied = false; // a 5xx or lost response does not say whether the write happened
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      // Look before sending the same write again, in case the courier ignores Idempotency-Key
+      if (mayHaveApplied && alreadyApplied) {
+        const snap = await alreadyApplied().catch(() => null);
+        if (snap) return { ...snap, _reconciled: true };
+      }
       try {
         const result = await this.rateLimiter.schedule(key, doAttempt, priority);
 
@@ -179,6 +185,7 @@ class TmsClient {
         }
 
         if (result.status >= 500) {
+          mayHaveApplied = true;
           const waitMs = this.baseBackoffMs * Math.pow(2, attempt) + Math.floor(Math.random() * 120);
           logger.warn('TMS 5xx response, retrying', { method, path, status: result.status, attempt, waitMs });
           if (attempt < this.maxRetries) {
@@ -201,6 +208,7 @@ class TmsClient {
         return result.data;
       } catch (err) {
         lastErr = err;
+        if (!err?.status) mayHaveApplied = true;
         // Do not retry deterministic 4xx errors (other than 429 which is handled above)
         if (err && err.status >= 400 && err.status < 500 && err.status !== 429) {
           throw err;
@@ -328,6 +336,13 @@ class TmsClient {
       idemKey = `${ndrId}:${action}:${hash}`;
     }
 
+    const alreadyApplied = typeof verifyApplied === 'function'
+      ? async () => {
+        const snap = await this.getShipment(awb, { apiKey, priority: 'high' });
+        return verifyApplied(snap) ? snap : null;
+      }
+      : null;
+
     try {
       const data = await this._rawRequest({
         method: 'POST',
@@ -336,7 +351,10 @@ class TmsClient {
         apiKey,
         idempotencyKey: idemKey,
         priority: 'high',
+        alreadyApplied,
       });
+      const reconciled = Boolean(data?._reconciled);
+      if (reconciled) delete data._reconciled;
       if (this.db) {
         this.db.completeIdempotencyKey(idemKey, data);
         this.db.updateShipmentSnapshot(awb, data);
@@ -344,13 +362,13 @@ class TmsClient {
           ndrId,
           awb,
           conversationId,
-          eventType: `TMS_${action.toUpperCase()}_OK`,
-          detail: `${action} written to TMS`,
+          eventType: `TMS_${action.toUpperCase()}_${reconciled ? 'RECONCILED' : 'OK'}`,
+          detail: reconciled ? `${action} confirmed on TMS after lost write response` : `${action} written to TMS`,
           sentToCourier: true,
           meta: { idempotency_key: idemKey },
         });
       }
-      return { data, idempotencyKey: idemKey, deduped: false };
+      return { data, idempotencyKey: idemKey, deduped: false, reconciled };
     } catch (err) {
       // Lost response recovery: check TMS state before declaring failure
       if (typeof verifyApplied === 'function') {

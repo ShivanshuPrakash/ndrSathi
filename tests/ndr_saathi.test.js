@@ -99,8 +99,7 @@ describe('TMS Client Reliability', () => {
     });
 
     assert.equal(res.reconciled, true);
-    assert.equal(postKeys.length, 2);
-    assert.equal(postKeys[0], postKeys[1], 'retries must reuse the exact same Idempotency-Key');
+    assert.equal(postKeys.length, 1, 'a write that reached the courier must not be sent again');
 
     // Calling again with same action/payload must dedupe locally and NOT POST again
     const res2 = await client.scheduleReattempt({
@@ -110,7 +109,7 @@ describe('TMS Client Reliability', () => {
       slot: 'evening',
     });
     assert.ok(res2.alreadyBooked || res2.deduped);
-    assert.equal(postKeys.length, 2);
+    assert.equal(postKeys.length, 1);
     db.close();
   });
 
@@ -630,4 +629,57 @@ describe('Requests waiting for the team', () => {
     await say('STOP');
     assert.equal((await call('reply', { text: 'Hello' })).status, 409);
   });
+});
+
+describe('Stress-test regressions', () => {
+  test('repeated taps book once, even if the courier ignores Idempotency-Key and drops the reply', async () => {
+    const db = makeDb(':memory:');
+    let booked = null;
+    let posts = 0;
+    const client = new TmsClient({
+      apiKey: 'k', db, baseBackoffMs: 1, sleepImpl: async () => {},
+      fetchImpl: async (url, opts) => {
+        if (opts.method === 'GET') return mockRes(200, { awb: 'DLVTAP1', next_attempt: booked });
+        posts++;
+        booked = JSON.parse(opts.body);
+        throw new Error('socket hang up');
+      },
+    });
+    const orch = createOrchestrator({ db, tmsClient: client, geminiApiKey: '' });
+    const { conversation } = orch.ingestNdrEvent(makeSampleNdr({ ndr_id: 'NDRTAP1', awb: 'DLVTAP1' }), 'poll');
+    const id = conversation.conversation_id;
+    await orch.handleCustomerMessage(id, 'tomorrow evening');
+    await Promise.all([1, 2, 3].map(() => orch.handleCustomerMessage(id, 'yes')));
+    assert.equal(posts, 1);
+    assert.equal(db.getConversationById(id).state, 'RESOLVED');
+    db.close();
+  });
+
+  test('more ways of saying STOP opt out', async () => {
+    const { parseCustomerTurn } = require('../src/nlu');
+    for (const text of ['band karo ye messages', 'stop sending messages', 'msg mat karo', 'do not contact me']) {
+      assert.equal(parseCustomerTurn(text, {}).intent, 'opt_out', text);
+    }
+    assert.notEqual(parseCustomerTurn("don't stop the delivery, send tomorrow", {}).intent, 'opt_out');
+  });
+});
+
+test('refused days, written dates and time-only changes never book the wrong day', () => {
+  const { parseCustomerTurn } = require('../src/nlu');
+  const now = new Date('2026-12-25T05:30:00Z'); // Friday 25 Dec, 11:00 IST
+  const first = (text) => parseCustomerTurn(text, { now }).preferences?.[0] || null;
+  assert.deepEqual(first('kal nahi parso shaam ko'), { dayOffset: 2, slot: 'evening' });
+  assert.deepEqual(first('aaj nahi, kal subah'), { dayOffset: 1, slot: 'morning' });
+  assert.equal(first('I will not be home tomorrow'), null);
+  assert.deepEqual(first('28 dec evening'), { dayOffset: 3, slot: 'evening' });
+  assert.equal(first('after 10 days').dayOffset, 10);
+  assert.deepEqual(first('nobody is home till 2pm tomorrow, come at 3pm'), { dayOffset: 1, slot: 'afternoon' });
+  assert.deepEqual(first('सुबह 10 बजे तक घर पर रहता हूँ कल भेज दो'), { dayOffset: 1, slot: 'morning' });
+});
+
+test('a team reply cannot promise a refund or free delivery', () => {
+  for (const text of ['we will refund you', "we'll give your money back", 'free delivery next time', 'your refund has been processed', 'refund kar denge']) {
+    assert.equal(checkOutgoingSafety(text).safe, false, text);
+  }
+  assert.equal(checkOutgoingSafety('We checked, a replacement request is raised.').safe, true);
 });

@@ -24,6 +24,7 @@ function isOptOut(text) {
   if (/^(stop|unsubscribe|unsubscibe|opt\s*out|dnd)[!.,\s]*$/.test(lower)) return true;
   if (/\b(unsubscribe|unsubscibe|opt\s*out|dnd|do not message|stop messaging|stop messages|stop texting|actually stop)\b/.test(lower)) return true;
   if (/(don'?t\s+message|do\s+not\s+message|mat\s+bhejo|(?:message|msg|bhejna)\s+band\s+karo|sms\s+band|msg\s+band|anupadhinga\s*stop)/i.test(lower)) return true;
+  if (/\b(band\s+(karo|kar\s+do|kardo)\s+(ye\s+|yeh\s+)?(message|msg|sms)s?|(message|msg|sms)s?\s+(mat\s+(karo|bhejo|kijiye)|band\s+kar\s*(do|o))|stop\s+sending\s+(me\s+)?(these\s+)?(message|msg|sms|text)s?|(do\s*not|don'?t)\s+(contact|text)\s+me)\b/.test(lower)) return true;
   if (/(बंद\s*करो|बंद\s*कर\s*दें|मैसेज\s*मत|संदेश\s*मत|संदेश\s*बंद|रोकें|रोको|स्टॉप)/i.test(text)) return true;
   if (/(நிறுத்து|நிறுத்தவும்|செய்தி\s*வேண்டாம்|அனுப்ப\s*வேண்டாம்|ஸ்டாப்)/i.test(text)) return true;
   return false;
@@ -191,7 +192,7 @@ function extractClockSlot(seg) {
     if (h >= 12 && h < 17) return 'afternoon';
     if (h >= 17 && h <= 22) return 'evening';
   }
-  const bajeMatch = seg.match(/(?:(\d{1,2})\s*(?:baje|बजे|மணி)|(?:after|at)\s+(\d{1,2})\b)/i);
+  const bajeMatch = seg.match(/(?:(\d{1,2})\s*(?:baje|बजे|மணி)|(?:after|at)\s+(\d{1,2})\b(?!\s*(?:days?|din|st|nd|rd|th)\b))/i);
   if (bajeMatch) {
     const h = Number.parseInt(bajeMatch[1] || bajeMatch[2], 10);
     const hasMorningHint = /(subah|morning|सुबह|காலை)/i.test(seg);
@@ -207,11 +208,44 @@ function extractClockSlot(seg) {
   return null;
 }
 
+// Days the customer is ruling OUT ("kal nahi", "not tomorrow") must never be booked
+const DAY_WORD = '(?:day\\s+after\\s+tomorrow|today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+const REFUSED_DAY = [
+  new RegExp(`(?:\\bnot\\b|\\bdon'?t\\s+(?:come|send|deliver)\\b|\\bdo\\s+not\\s+(?:come|send|deliver)\\b|\\bcan'?t\\s+(?:take|receive)\\b|\\bnot\\s+(?:be\\s+)?(?:at\\s+)?home\\b|\\bwon'?t\\s+be\\s+(?:at\\s+)?home\\b)\\s*(?:(?:it|on|the|parcel)\\s+){0,2}${DAY_WORD}\\b`, 'gi'),
+  /(?:\b(?:aaj|kal|kl|parso|parson)\b|आज|कल|परसों)\s+(?:(?:ko|ghar|pe|par|घर|पर|को)\s+){0,3}(?:nahi|nahin|nhi|mat\b|नहीं|मत)/gi,
+  /(?:இன்று|நாளை)\s+(?:வேண்டாம்|இல்லை)/g,
+];
+
+// True when the text rules a day out; an AI guess must not turn that into a booking for it
+const refusesDay = (text) => REFUSED_DAY.some((re) => new RegExp(re.source, 'i').test(String(text || '')));
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// "28 dec", "28th", "28 tarikh", "after 10 days": days from today
+function explicitDayOffset(seg, now) {
+  const rel = seg.match(/\b(?:in|after)\s+(\d{1,2})\s*days?\b/i) || seg.match(/(\d{1,2})\s*(?:din|दिन)\s*(?:ke\s+)?(?:baad|बाद)/i);
+  if (rel) return Number(rel[1]);
+  if (/\bnext\s+month\b|agle\s+mahine|अगले\s*महीने/i.test(seg)) return 30;
+  const dated = seg.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i);
+  const bare = dated || seg.match(/\b(\d{1,2})(?:st|nd|rd|th|\s*(?:tarikh|tareekh|तारीख))(?!\s*(?:floor|cross|main|block|sector))/i);
+  if (!bare) return null;
+  const day = Number(bare[1]);
+  if (day < 1 || day > 31) return null;
+  const today = toIstParts(now).dateStr;
+  const [y, m, d] = today.split('-').map(Number);
+  let month = dated ? MONTHS.indexOf(dated[2].toLowerCase()) : m - 1;
+  if (!dated && day < d) month += 1;
+  let target = Date.UTC(y, month, day);
+  if (target < Date.UTC(y, m - 1, d)) target = Date.UTC(y + 1, month, day);
+  return Math.round((target - Date.UTC(y, m - 1, d)) / 86400000);
+}
+
 /**
  * Parse one or more (up to 3) date/slot preferences from customer text.
  */
 function parseTimePreferences(text, now = new Date()) {
-  const lower = String(text || '').toLowerCase();
+  text = REFUSED_DAY.reduce((s, re) => s.replace(re, ' , '), String(text || ''));
+  const lower = text.toLowerCase();
   const prefs = [];
 
   const dayPatterns = [
@@ -241,6 +275,8 @@ function parseTimePreferences(text, now = new Date()) {
   const mentionsSunday = weekdayPatterns[0].re.test(text);
 
   function matchDayInSeg(seg) {
+    const explicit = explicitDayOffset(seg, now);
+    if (explicit !== null) return explicit;
     for (const dp of dayPatterns) {
       if (dp.re.test(seg)) return dp.offset;
     }
@@ -274,7 +310,10 @@ function parseTimePreferences(text, now = new Date()) {
       const resolvedSlot = sl !== null ? sl : lastSlot;
       if (dOff !== null) lastDayOffset = dOff;
       if (sl !== null) lastSlot = sl;
-      prefs.push({ dayOffset: resolvedDay, slot: resolvedSlot });
+      const prev = prefs[prefs.length - 1];
+      // "tomorrow, come at 3pm" is one wish, not two
+      if (prev && prev.slot === null && dOff === null && sl !== null) prev.slot = sl;
+      else prefs.push({ dayOffset: resolvedDay, slot: resolvedSlot });
     }
     if (prefs.length >= 3) break;
   }
@@ -329,7 +368,8 @@ function parseCustomerTurn(text, { currentLang = 'en', defaultCity = '', pending
   if (isPrepaidRequest(text)) return { intent: 'prepaid', language };
 
   // Check address BEFORE generic refusal/reattempt when address details are clearly present
-  if (isAddressIntent(text) || /\b[1-9]\d{5}\b/.test(text)) {
+  const atHomeAtATime = /(ghar\s+(pe|par)\b|घर\s*पर|at\s+(home|house)\b)/i.test(text) && !/\b[1-9]\d{5}\b/.test(text) && parseTimePreferences(text, now).hasTimeIntent;
+  if (!atHomeAtATime && (isAddressIntent(text) || /\b[1-9]\d{5}\b/.test(text))) {
     const addr = extractAddressLocally(text, defaultCity);
     if (addr && (addr.pincode || addr.line1.length >= 6)) {
       return { intent: 'address_update', language, address: addr };
@@ -367,4 +407,5 @@ module.exports = {
   isOutOfScope,
   isUnsupportedLanguage,
   parseReminderChoice,
+  refusesDay,
 };
