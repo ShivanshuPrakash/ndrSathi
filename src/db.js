@@ -296,6 +296,12 @@ function makeDb(dbPath) {
     `).run(normalized, awb || null, sourceNdrId || null, reason, nowIso());
   }
 
+  // Only used when the customer types CONFIRM to start messages again
+  function removeOptOut(phone, scope = null) {
+    const normalized = optOutId(phone, scope);
+    if (normalized) db.prepare('DELETE FROM opt_outs WHERE phone = ?').run(normalized);
+  }
+
   function normalizePhone(phone) {
     const digits = String(phone || '').replace(/\D/g, '');
     if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
@@ -568,6 +574,7 @@ function makeDb(dbPath) {
     updateShipmentSnapshot,
     isOptedOut,
     recordOptOut,
+    removeOptOut,
     getOrCreateBrandSettings,
     saveBrandSettings,
     createIdempotencyKey,

@@ -37,6 +37,24 @@ function deliveryStatus({ lang, date, slot }) {
   }[l];
 }
 
+function optInPrompt({ lang }) {
+  return {
+    en: 'You have stopped messages from us. To start again, type CONFIRM.',
+    hi: 'आपने हमारे संदेश बंद कर दिए हैं। दोबारा शुरू करने के लिए CONFIRM लिखें।',
+    hinglish: 'Aapne hamare messages band kar diye hain. Dobara shuru karne ke liye CONFIRM likhein.',
+    ta: 'எங்கள் செய்திகளை நிறுத்தியுள்ளீர்கள். மீண்டும் தொடங்க CONFIRM என அனுப்பவும்.',
+  }[langOrDefault(lang)];
+}
+
+function optedBackIn({ lang }) {
+  return {
+    en: 'Messages are on again. How can I help you? For example, send a new delivery day and time.',
+    hi: 'संदेश फिर शुरू हो गए हैं। मैं कैसे मदद करूँ? जैसे, डिलीवरी का नया दिन और समय भेजें।',
+    hinglish: 'Messages phir shuru ho gaye hain. Main kaise madad karoon? Jaise, delivery ka naya din aur time bhejein.',
+    ta: 'செய்திகள் மீண்டும் தொடங்கின. எப்படி உதவலாம்? உதாரணம், புதிய டெலிவரி நாள் மற்றும் நேரத்தை அனுப்பவும்.',
+  }[langOrDefault(lang)];
+}
+
 function askNewChoice({ lang }) {
   return {
     en: 'No problem, nothing has been changed. Tell me what you would like instead, for example a day and time.',
@@ -537,6 +555,8 @@ module.exports = {
   OPS_CONTACT,
   openingMessage,
   alreadyDone,
+  optInPrompt,
+  optedBackIn,
   deliveryStatus,
   askNewChoice,
   confirmReattempt,

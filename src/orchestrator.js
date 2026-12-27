@@ -193,7 +193,19 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
 
     // If customer already opted out, send nothing more
     if (conv.state === 'OPTED_OUT' || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) {
-      return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
+      // The test API stays silent after STOP. On the chat page the customer may choose to start again.
+      if (conv.eval_mode || parseCustomerTurn(rawText, { currentLang: conv.language || 'en' }).intent === 'opt_out') {
+        return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
+      }
+      const lang = conv.language || 'en';
+      const confirmed = /^\s*(confirm|कन्फर्म|உறுதி)[\s.!।]*$/i.test(String(rawText || ''));
+      if (confirmed) {
+        db.removeOptOut(ndr.customer_phone, conv.eval_tms_key);
+        db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, pending_action_json: null, resolved_at: null, unclear_count: 0 });
+        db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: 'OPTED_BACK_IN', detail: 'Customer typed CONFIRM to start messages again', sentToCourier: false });
+      }
+      const sent = safeBotSend(conv, confirmed ? templates.optedBackIn({ lang }) : templates.optInPrompt({ lang }), { action: confirmed ? 'opt_in' : 'opt_in_prompt' });
+      return { messages: [sent], optedOut: !confirmed, conversation: db.getConversationById(conversationId) };
     }
 
     // A typed reply while the phone is ringing stops the ringing
