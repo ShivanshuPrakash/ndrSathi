@@ -358,6 +358,13 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
 
     // 2. Abuse — polite close, offer ops contact, NO write-back, flag for attention
     if (effectiveIntent === 'abuse') {
+      // A booking already made stays made; the team still sees the message
+      if (conv.state === 'RESOLVED') {
+        db.updateConversation(conversationId, { needs_attention: 1, attention_reason: 'abuse' });
+        db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: 'ABUSE_HANDOFF', detail: 'Abusive message after booking; booking kept', sentToCourier: false });
+        reply(templates.abuseAfterBooking({ lang }), { action: 'close_politely' });
+        return { messages: outgoing, outcome: 'close_politely', conversation: db.getConversationById(conversationId) };
+      }
       db.updateConversation(conversationId, {
         state: 'CLOSED_ABUSE',
         status: 'needs_attention',

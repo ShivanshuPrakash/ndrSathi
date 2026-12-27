@@ -683,3 +683,26 @@ test('a team reply cannot promise a refund or free delivery', () => {
   }
   assert.equal(checkOutgoingSafety('We checked, a replacement request is raised.').safe, true);
 });
+
+test('swearing alone closes politely, a swear around a clear request still works, short day names are read', () => {
+  const { parseCustomerTurn } = require('../src/nlu');
+  const now = new Date('2026-12-27T05:30:00Z'); // Sunday 27 Dec
+  const turn = (t) => parseCustomerTurn(t, { now });
+  for (const t of ['fuck you', 'fuck off', 'you asshole', 'fuck this, cancel it', 'fuck off dont come tomorrow']) assert.equal(turn(t).intent, 'abuse', t);
+  assert.deepEqual(turn('fuck kal nhi parso').preferences[0], { dayOffset: 2, slot: null });
+  assert.deepEqual(turn('fuck fuck do it on wed').preferences[0], { dayOffset: 3, slot: null });
+  assert.equal(turn('tue evening').preferences[0].dayOffset, 2);
+  assert.notEqual(turn('sun bhai').intent, 'reattempt');
+});
+test('abuse after a booking keeps the booking', async () => {
+  const db = makeDb(':memory:');
+  const orch = createOrchestrator({ db, tmsClient: { scheduleReattempt: async () => ({}) }, geminiApiKey: '' });
+  const { conversation } = orch.ingestNdrEvent(makeSampleNdr({ ndr_id: 'NDRAB1', awb: 'DLVAB1' }), 'poll');
+  const id = conversation.conversation_id;
+  await orch.handleCustomerMessage(id, 'tomorrow evening');
+  await orch.handleCustomerMessage(id, 'yes');
+  const out = await orch.handleCustomerMessage(id, 'fuck you');
+  assert.match(out.messages[0].text, /booking stays/);
+  assert.equal(db.getConversationById(id).status, 'saved_awaiting_delivery');
+  db.close();
+});

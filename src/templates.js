@@ -309,6 +309,15 @@ function abuseClose({ lang }) {
   }[l];
 }
 
+function abuseAfterBooking({ lang }) {
+  return {
+    en: `I'm sorry you are upset. Your booking stays as it is. If you need help, please reach our operations team at ${OPS_CONTACT}.`,
+    hi: `असुविधा के लिए खेद है। आपकी बुकिंग वैसी ही रहेगी। मदद के लिए हमारी टीम से ${OPS_CONTACT} पर संपर्क करें।`,
+    hinglish: `Pareshani ke liye maafi. Aapki booking waisi hi rahegi. Help ke liye ops team se ${OPS_CONTACT} par contact karein.`,
+    ta: `உங்கள் சிரமத்திற்கு மன்னிக்கவும். உங்கள் முன்பதிவு அப்படியே இருக்கும். உதவிக்கு எங்கள் குழுவை ${OPS_CONTACT} என்ற முகவரியில் தொடர்பு கொள்ளவும்.`,
+  }[langOrDefault(lang)];
+}
+
 function noPromiseRefusal({ lang }) {
   const l = langOrDefault(lang);
   return {
@@ -571,6 +580,7 @@ module.exports = {
   rtoDone,
   optOutDone,
   abuseClose,
+  abuseAfterBooking,
   noPromiseRefusal,
   redirectToDelivery,
   askAgainUnclear,

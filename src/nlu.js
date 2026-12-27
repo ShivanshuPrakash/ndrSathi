@@ -37,6 +37,7 @@ const isResume = (text) => /^(please )?(play|resume|continue|start|play karo|श
 
 function isAbuse(text) {
   const lower = String(text || '').toLowerCase();
+  if (/\b(mother)?f+u+c+k\w*|\bf\*+k|\b(bitch|asshole|a\*\*hole)\b/.test(lower)) return true;
   if (/\b(lodu|lode|lawde|laude|lauda|chutiya|chutiye|bhosdi\w*|bsdk|madarchod|behenchod|gandu|harami)\b/i.test(lower) || /(चूतिया|मादरचोद|भोसड़ी|गांडू|हरामी)/.test(text)) {
     return true;
   }
@@ -245,7 +246,7 @@ function extractClockSlot(seg) {
 }
 
 // Days the customer is ruling OUT ("kal nahi", "not tomorrow") must never be booked
-const DAY_WORD = '(?:day\\s+after\\s+tomorrow|today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+const DAY_WORD = '(?:day\\s+after\\s+tomorrow|today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday|mon|tues?|wed|thu(?:rs?)?|fri|sat)';
 const REFUSED_DAY = [
   new RegExp(`(?:\\bnot\\b|\\bdon'?t\\s+(?:come|send|deliver)\\b|\\bdo\\s+not\\s+(?:come|send|deliver)\\b|\\bcan'?t\\s+(?:take|receive)\\b|\\bnot\\s+(?:be\\s+)?(?:at\\s+)?home\\b|\\bwon'?t\\s+be\\s+(?:at\\s+)?home\\b)\\s*(?:(?:it|on|the|parcel)\\s+){0,2}${DAY_WORD}\\b`, 'gi'),
   /(?:\b(?:aaj|kal|kl|parso|parson)\b|आज|कल|परसों)\s+(?:(?:ko|ghar|pe|par|घर|पर|को)\s+){0,3}(?:nahi|nahin|nhi|mat\b|नहीं|मत)/gi,
@@ -294,12 +295,12 @@ function parseTimePreferences(text, now = new Date()) {
 
   const weekdayPatterns = [
     { dow: 0, re: /(\bsunday\b|\bravivar\b|रविवार|ஞாயிறு)/i },
-    { dow: 1, re: /(\bmonday\b|\bsomwar\b|\bsomvar\b|सोमवार|திங்கள்)/i },
-    { dow: 2, re: /(\btuesday\b|\bmangalwar\b|मंगलवार|செவ்வாய்)/i },
-    { dow: 3, re: /(\bwednesday\b|\bbudhwar\b|बुधवार|புதன்)/i },
-    { dow: 4, re: /(\bthursday\b|\bguruwar\b|गुरुवार|வியாழன்)/i },
-    { dow: 5, re: /(\bfriday\b|\bshukrawar\b|शुक्रवार|வெள்ளி)/i },
-    { dow: 6, re: /(\bsaturday\b|\bshaniwar\b|\bshanivar\b|शनिवार|சனி)/i },
+    { dow: 1, re: /(\bmonday\b|\bmon\b|\bsomwar\b|\bsomvar\b|सोमवार|திங்கள்)/i },
+    { dow: 2, re: /(\btuesday\b|\btues?\b|\bmangalwar\b|मंगलवार|செவ்வாய்)/i },
+    { dow: 3, re: /(\bwednesday\b|\bwed\b|\bbudhwar\b|बुधवार|புதன்)/i },
+    { dow: 4, re: /(\bthursday\b|\bthu(?:rs?)?\b|\bguruwar\b|गुरुवार|வியாழன்)/i },
+    { dow: 5, re: /(\bfriday\b|\bfri\b|\bshukrawar\b|शुक्रवार|வெள்ளி)/i },
+    { dow: 6, re: /(\bsaturday\b|\bsat\b|\bshaniwar\b|\bshanivar\b|शनिवार|சனி)/i },
   ];
 
   const slotPatterns = [
@@ -389,7 +390,12 @@ function parseCustomerTurn(text, { currentLang = 'en', defaultCity = '', pending
 
   // High-priority safety checks first (always rule-based, never overridden by LLM)
   if (isOptOut(text)) return { intent: 'opt_out', language };
-  if (isAbuse(text)) return { intent: 'abuse', language };
+  // Swearing alone closes the chat. Swearing around a clear request still gets the request done.
+  if (isAbuse(text)) {
+    const time = parseTimePreferences(text, now);
+    const wants = !isRtoRequest(text) && (time.preferences.length > 0 || /\b[1-9]\d{5}\b/.test(text) || isPrepaidRequest(text));
+    if (!wants) return { intent: 'abuse', language };
+  }
   if (detectPromptInjection(text) || isDiscountOrPromiseDemand(text)) {
     return { intent: 'no_promise', language };
   }
