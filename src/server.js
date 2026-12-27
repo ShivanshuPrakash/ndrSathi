@@ -47,7 +47,7 @@ function parseCookies(req) {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+    out[k] = decodeURIComponent(v);
   }
   return out;
 }
@@ -111,9 +111,7 @@ async function readJsonBody(req, maxBytes = 1024 * 1024) {
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
       try {
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') throw new Error('not an object');
-        resolve(parsed);
+        resolve(JSON.parse(raw));
       } catch {
         reject(Object.assign(new Error('Invalid JSON'), { status: 400 }));
       }
@@ -498,8 +496,7 @@ function createApp(overrides = {}) {
             ta: ['📍 இருப்பிடம் அனுப்பப்பட்டது', 'இருப்பிடம் கிடைத்தது. வீடு எண், அடையாளம் மற்றும் 6 இலக்க பின்கோடையும் அனுப்பவும்.'],
           }[conv.language || 'en'];
           db.addMessage(convId, 'customer', note[0]);
-          const stopped = conv.state === 'OPTED_OUT' || (ndr?.customer_phone && db.isOptedOut(ndr.customer_phone, conv.eval_tms_key));
-          if (!conv.human_takeover && !stopped) db.addMessage(convId, 'bot', note[1]);
+          if (!conv.human_takeover) db.addMessage(convId, 'bot', note[1]);
           return sendJson(res, 200, { ok: true, location: loc });
         }
 
@@ -810,7 +807,6 @@ function createApp(overrides = {}) {
     } catch (err) {
       logger.error('Unhandled HTTP error', { url: req.url, err: err.message });
       if (!res.headersSent) {
-        if (err instanceof URIError) return sendJson(res, 400, { error: 'Bad URL' });
         sendJson(res, err.status || 500, { error: err.message || 'Internal server error' });
       }
     }

@@ -7,11 +7,6 @@
  */
 const FORBIDDEN_PROMISE_PATTERNS = [
   /\b\d+\s*%\s*(off|discount)\b/i,
-  /\b(will|shall|would|gonna)\b.{0,30}\b(refund\w*|discount|cashback|waive\w*|money\s+back|faster|express)\b/i,
-  /['’]ll\b.{0,30}\b(refund\w*|discount|cashback|waive\w*|money\s+back)\b/i,
-  /\bfree\s+(delivery|shipping)\b/i,
-  /\b(refund|discount|cashback)\b.{0,30}\b(issued|processed|credited|initiated|given|applied)\b/i,
-  /\b(refund|paisa\s+wapas|paise\s+wapas|discount|cashback)\b.{0,20}\b(kar\s*denge|karenge|de\s*denge|mil\s*jayega|ho\s*jayega)\b/i,
   /\b(give|giving|offer|offering|apply|applied|get|approve|approved|promise|guaranteed)\b.{0,25}\b(discount|refund|cashback|coupon|voucher|free delivery|waive|waiver|faster delivery|express delivery)\b/i,
   /\b(discount|refund|cashback|free delivery)\s+(de|dunga|denge|mil|milega|ho jayega|approved|done)\b/i,
   /(छूट|डिस्काउंट|रिफंड|कैशबैक|मुफ़्त\s*डिलीवरी|फ्री\s*डिलीवरी)\s*(देंगे|दूँगा|मिलेगा|हो\s*जाएगा|स्वीकार)/i,

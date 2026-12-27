@@ -5,7 +5,7 @@ const { config } = require('./config');
 const { maskPii, extractAddressLocally } = require('./pii');
 const { checkOutgoingSafety } = require('./safety');
 const { classifyWithGemini } = require('./llm');
-const { parseCustomerTurn, isOutOfScope, isUnsupportedLanguage, parseReminderChoice, refusesDay } = require('./nlu');
+const { parseCustomerTurn, isOutOfScope, isUnsupportedLanguage, parseReminderChoice } = require('./nlu');
 const {
   toIstParts,
   addDaysIst,
@@ -70,8 +70,6 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
 
     const existingConv = db.getConversationByNdr(ndrRow.ndr_id);
     if (existingConv) {
-      // The poller may have opened this chat first: the test hook's own key must still be used
-      if (opts.evalTmsKey) return { ndr: ndrRow, conversation: db.getOrCreateConversation(ndrRow, opts), duplicate: true };
       return { ndr: ndrRow, conversation: existingConv, duplicate: true };
     }
 
@@ -102,19 +100,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
    * Handle an incoming customer message and execute any confirmed TMS write-backs
    * synchronously before returning (so eval hooks & web chat always get final replies).
    */
-  // One message at a time per chat, so two quick "yes" taps can never book twice
-  const chatLocks = new Map();
-  function handleCustomerMessage(conversationId, rawText, opts = {}) {
-    const turn = (chatLocks.get(conversationId) || Promise.resolve())
-      .then(() => handleTurn(conversationId, rawText, opts));
-    const tail = turn.catch(() => {}).then(() => {
-      if (chatLocks.get(conversationId) === tail) chatLocks.delete(conversationId);
-    });
-    chatLocks.set(conversationId, tail);
-    return turn;
-  }
-
-  async function handleTurn(conversationId, rawText, opts = {}) {
+  async function handleCustomerMessage(conversationId, rawText, opts = {}) {
     const before = db.getConversationById(conversationId);
     const out = await processCustomerMessage(conversationId, rawText, opts);
     let after = db.getConversationById(conversationId);
@@ -222,7 +208,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     let llmHint = null;
     // Answers the code can already handle never wait for Gemini
     const handledByCode = (conv.reminder_offer === 'asked' && conv.state === 'RESOLVED' && parseReminderChoice(rawText))
-      || isOutOfScope(rawText) || isUnsupportedLanguage(rawText) || refusesDay(rawText) || conv.state === 'HANDOFF_OPS';
+      || isOutOfScope(rawText) || isUnsupportedLanguage(rawText) || conv.state === 'HANDOFF_OPS';
     if (effectiveIntent === 'unclear' && geminiApiKey && !opts.skipLlm && !handledByCode) {
       llmHint = await classifyWithGemini({
         maskedText: masked,
@@ -566,10 +552,8 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     // 12. Re-attempt request (with optional backup preferences & Sunday/past validation)
     if (effectiveIntent === 'reattempt') {
       const prevSlot = pending?.slot || 'evening';
-      // "no, evening" changes the time only: keep the day already on the table
-      const prevDay = pending?.date ? dayDiff(toIstParts(now).dateStr, pending.date) : null;
       let prefs = (parsed.preferences || []).map((p) => ({
-        dayOffset: p.dayOffset !== null ? p.dayOffset : (prevDay ?? (p.slot === 'evening' ? 0 : 1)),
+        dayOffset: p.dayOffset !== null ? p.dayOffset : (p.slot === 'evening' ? 0 : 1),
         slot: p.slot || prevSlot,
       }));
       if (llmHint && prefs.length === 0) {
