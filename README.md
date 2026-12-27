@@ -36,7 +36,8 @@ These are targets, not measured results.
 | Chat for all 5 failure reasons, in 4 languages | ✅ Working |
 | Confirm-before-write for re-delivery, address, prepaid and return | ✅ Working |
 | Date rules: today to +3 days, no Sundays, no passed slots (IST) | ✅ Working, tested |
-| `STOP` opt-out, including later shipments | ✅ Working, tested |
+| `STOP`: no more messages or calls, including later shipments | ✅ Working, tested |
+| `PAUSE` / `PLAY`: customer pauses the bot and resumes it | ✅ Working, tested |
 | No discount, refund or free-delivery promises | ✅ Working, tested |
 | PII masking before any AI call and in logs | ✅ Working, tested |
 | Rate limit (30/min), retries, pagination, idempotent writes | ✅ Tested with a mock TMS |
@@ -181,7 +182,9 @@ flowchart TD
 | Reply the bot cannot understand | Flagged at once; handed over after the second one |
 | Damaged or wrong item, asks for a person | Handed over |
 | Another language script, such as Bengali or Telugu | Handed over |
-| Abuse, failed booking, no reply | Handed over |
+| Swearing with no request | Chat closed politely, flagged for the team |
+| Swearing after a booking | Booking kept, flagged for the team |
+| Failed booking, no reply | Handed over |
 
 The console shows a red alert bar, the reason, the customer's words, how long they have waited and a request number.
 
@@ -190,6 +193,16 @@ The console shows a red alert bar, the reason, the customer's words, how long th
 - The team closes a request only by **sending a reply** or **noting a phone call**. Ready-made replies are offered.
 - Team replies cannot promise a refund or discount, and are never sent to a customer who said `STOP`.
 - Requests waiting longer than 30 minutes (`REPLY_TARGET_MINUTES`) show as overdue.
+
+## ⏸️ STOP and PAUSE
+
+| Customer writes | What happens |
+|---|---|
+| `STOP` | No more replies, reminders or calls, for this and future orders. It cannot be undone from the chat. |
+| `PAUSE` | The bot stops reminders and calls for this order and waits. It acts on nothing until the customer writes `PLAY`. |
+| `PLAY` | The chat continues, and the delivery can be changed. |
+
+`STOP` also works while paused. A swear word around a clear request, such as a day and time, does not end the chat: the bot handles the request.
 
 ## ⏰ Delivery reminder
 
@@ -207,7 +220,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 2. **AI only when unsure.** Gemini gets masked text and returns a label. It never writes to the TMS.
 3. **Code decides.** Dates, serviceability and opt-out are plain code.
 4. **Confirm.** Nothing is written without a yes, except `STOP`, which acts at once.
-5. **Hand over.** Two unclear replies, abuse or a failed write go to a person.
+5. **Hand over.** Two unclear replies, abuse or a failed write are flagged for a person.
 
 ---
 
@@ -220,7 +233,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 | Plain HTML, CSS, JavaScript | Fast pages for chat and console |
 | Web Speech API | Voice note and demo call |
 | Gemini API (optional) | Fallback for unclear replies, call voice |
-| `node:test` | 32 tests |
+| `node:test` | 55 tests |
 | Docker, Render | Deployment |
 
 ---
@@ -310,9 +323,9 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
 | Check | Result |
 |---|---|
-| `npm test` | 32 / 32 |
+| `npm test` | 55 / 55 |
 | Sample conversations from the pilot pack | 300 / 300 |
-| Extra hard messages (written by us) | 97 / 100 |
+| Extra hard messages (written by us) | 100 / 100 |
 
 The harness runs without the AI fallback. `npm run eval` needs the pilot pack's `sample_conversations.jsonl` in `pilot_pack/`, which is not included in this repository.
 
