@@ -64,12 +64,12 @@ These are targets, not measured results.
 
 1. Open the [live demo](https://ndrsathi.onrender.com). The first load can take about a minute.
 2. Click **Open ops dashboard**, or go straight to [`/ops`](https://ndrsathi.onrender.com/ops).
-3. Sign in with the evaluator credentials shared with the submission.
+3. Sign in with the evaluator demo credentials below.
 
 | Field | Value |
 |---|---|
-| Username | `<OPS_USERNAME>` (`admin` unless changed) |
-| Password | `<OPS_PASSWORD>` |
+| Username | `admin` |
+| Password | `admin@123` |
 
 <img src="docs/images/ops-login.jpg" alt="Ops console sign-in" width="700">
 
