@@ -10,6 +10,8 @@
 
 </div>
 
+**Quick links:** [Ops console walkthrough](#-evaluator-walkthrough-ops-console) · [Getting started](#-getting-started) · [Configuration](#-configuration) · [Deploy](#-deploy-on-render) · [Tests](#-run-the-tests-and-the-eval) · [Troubleshooting](#-troubleshooting) · [Known limits](#%EF%B8%8F-known-limits)
+
 > Built for the **Dellivery Forward Deployed Engineer** assessment. The live demo runs on a free plan, so the first load can take about a minute.
 
 ---
@@ -55,6 +57,40 @@ These are targets, not measured results.
 | Gemini fallback for unclear replies | 🟡 Implemented, not verified with a live key |
 | Per-brand tone, actions and languages | 🟡 Stored and shown, not yet enforced |
 | Real WhatsApp and telephony providers | ❌ Out of scope for this prototype |
+
+---
+
+## 🧭 Evaluator walkthrough: Ops console
+
+1. Open the [live demo](https://ndrsathi.onrender.com). The first load can take about a minute.
+2. Click **Open ops dashboard**, or go straight to [`/ops`](https://ndrsathi.onrender.com/ops).
+3. Sign in with the evaluator credentials shared with the submission.
+
+| Field | Value |
+|---|---|
+| Username | `<OPS_USERNAME>` (`admin` unless changed) |
+| Password | `<OPS_PASSWORD>` |
+
+<img src="docs/images/ops-login.jpg" alt="Ops console sign-in" width="700">
+
+The server compares the form with the `OPS_USERNAME` and `OPS_PASSWORD` environment variables, then sets an `HttpOnly` session cookie signed with `OPS_SESSION_SECRET`.
+
+4. To create something to try, open **Demo tools**, pick a failure reason and click **Add demo order**. Then select the order and click **Open Customer Chat**.
+
+<img src="docs/images/ops-console.jpg" alt="Ops console after sign-in" width="700">
+
+| What to explore | Where |
+|---|---|
+| Metrics: contacted, resolved, rescued %, time to resolve, estimated cost | Cards at the top, **More numbers** |
+| Shipment conversations, with search and filters | **Live chats** |
+| Timeline of each shipment | **History** beside the conversation |
+| Human takeover | **Take over chat**, then **Give back to bot** |
+| Chats flagged for a person | Red alert bar, or **Needs a person only** |
+| Follow-ups | **Next follow-up now**, **Send reminder now**, **Call customer** (browser demo) |
+| Wrong bookings and brand settings | **Wrong bookings**, **Brand Settings** |
+| Pull new orders from the TMS | **Fetch new orders** |
+
+Metrics from demo orders are test data, not real delivery results.
 
 ---
 
@@ -295,27 +331,67 @@ ndrSathi/
 
 ## 🚀 Getting started
 
-Needs **Node.js 22.13 or newer**. There is nothing to install.
+**Prerequisites:** Git and **Node.js 22.13 or newer** (Docker and Render use Node 24). The project has no npm dependencies, so there is no `npm install` step. Check with `node -v`.
+
+**1. Clone and create `.env`**
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/ShivanshuPrakash/ndrSathi.git
+cd ndrSathi
+Copy-Item .env.example .env
+notepad .env
+```
+
+Windows CMD:
+
+```bat
+git clone https://github.com/ShivanshuPrakash/ndrSathi.git
+cd ndrSathi
+copy .env.example .env
+notepad .env
+```
+
+macOS / Linux:
 
 ```bash
 git clone https://github.com/ShivanshuPrakash/ndrSathi.git
 cd ndrSathi
-cp .env.example .env    # set TMS_API_KEY and OPS_PASSWORD; never commit .env
+cp .env.example .env
+nano .env
+```
+
+**2. Set your values** in `.env`: at least `OPS_PASSWORD` (replace the example value) and `TMS_API_KEY`. Never commit this file.
+
+**3. Start** from the project root (all terminals):
+
+```bash
 npm start
 ```
 
-Open `http://localhost:3000` and `http://localhost:3000/ops`.
+Open <http://localhost:3000> (landing page) and <http://localhost:3000/ops> (console). A customer chat has its own private link: create a demo order and click **Open Customer Chat**.
 
-| Variable | Purpose |
-|---|---|
-| `TMS_API_KEY` | TMS sandbox key |
-| `OPS_PASSWORD`, `OPS_SESSION_SECRET` | Console security |
-| `GEMINI_API_KEY` | Optional AI fallback |
-| `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE` | Call voice (optional) |
-| `REPLY_TARGET_MINUTES` | When a waiting request counts as overdue (default 30) |
-| `ENABLE_EVAL_HOOKS` | Turn on the test hooks |
-| `NO_REPLY_DELAY_SECONDS` | Demo timing for reminder and call (`0` = normal) |
-| `CALL_RING_SECONDS` | How long a call rings (default 60) |
+---
+
+## ⚙️ Configuration
+
+| Variable | Needed? | Purpose |
+|---|---|---|
+| `OPS_PASSWORD` | **Required** to start | Console password |
+| `OPS_USERNAME` | Optional (`admin`) | Console username |
+| `OPS_SESSION_SECRET` | Recommended | Signs the login cookie. If unset, a random one is made and restarts sign everyone out |
+| `TMS_API_KEY` | Needed for TMS features | TMS sandbox key, used for polling and write-backs |
+| `ENABLE_EVAL_HOOKS` | Required for automated evaluation (default `false`) | Turns on the `/api/eval` routes |
+| `GEMINI_API_KEY` | Optional | AI fallback for unclear replies, and call voice |
+| `NO_REPLY_DELAY_SECONDS` | Optional (`0`) | Demo timing for reminder and call. `0` uses the brand setting; any other value also ignores quiet hours |
+| `PORT` | Optional (`3000`) | Server port |
+| `DB_PATH` | Optional (`./data/ndr_saathi.db`) | SQLite file location |
+| `CALL_RING_SECONDS` | Optional (`60`) | How long a call rings |
+| `REPLY_TARGET_MINUTES` | Optional (`30`) | When a waiting request counts as overdue |
+| `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE` | Optional | Call voice |
+
+`.env.example` lists the rest. A variable already set in the terminal takes priority over `.env`.
 
 ---
 
@@ -330,11 +406,15 @@ The sample conversations belong to the pilot pack and are not included in this p
 
 ## ☁️ Deploy on Render
 
-1. In Render, choose **New → Blueprint** and select this repository (`render.yaml` holds the settings).
-2. Enter `TMS_API_KEY`, `OPS_PASSWORD` and, if wanted, `GEMINI_API_KEY`. Keys go only in Render, never in the repository.
-3. After the deploy, open `/health`, then sign in at `/ops`.
+1. Fork or push the repository to your GitHub account.
+2. In Render, choose **New → Blueprint** and select the repository. `render.yaml` holds the settings.
+3. Enter `TMS_API_KEY`, `OPS_PASSWORD` and, if wanted, `GEMINI_API_KEY`. Keys go only in Render, never in the repository. `OPS_SESSION_SECRET` is generated for you.
+4. After the deploy, check `https://<your-service>.onrender.com/health`.
+5. Sign in at `https://<your-service>.onrender.com/ops`.
 
-`render.yaml` turns the eval hooks on. A `Dockerfile` is included for other hosts. The free plan has no permanent disk, so chats, history and the `STOP` list in the app are lost on every redeploy.
+`render.yaml` turns the eval hooks and background polling on. A `Dockerfile` is included for other hosts.
+
+> ⚠️ The free plan sleeps when idle and has no permanent disk. Chats, history and the `STOP` list in the app are lost on restart or redeploy. Production needs persistent storage.
 
 ---
 
@@ -347,6 +427,20 @@ The sample conversations belong to the pilot pack and are not included in this p
 | Extra hard messages (written by us) | 100 / 100 |
 
 The harness runs without the AI fallback. `npm run eval` needs the pilot pack's `sample_conversations.jsonl` in `pilot_pack/`, which is not included in this repository.
+
+---
+
+## 🩺 Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Error about `node:sqlite` or an unsupported Node version | Run `node -v` and install 22.13 or newer |
+| `OPS_PASSWORD environment variable is required` | Set it in `.env` (or in Render) and start again from the project root |
+| Ops login says invalid credentials | Check `OPS_USERNAME` and `OPS_PASSWORD`. A value set in the terminal overrides `.env`. Restart after changes |
+| Port 3000 already in use | Set another port, for example `PORT=3001` in `.env` |
+| TMS requests fail with `401` | Check `TMS_API_KEY` is a valid sandbox key with no extra spaces, then restart |
+| First page load is slow | The free Render service was asleep. Wait about a minute and reload |
+| Orders or `STOP` entries disappeared | Expected on the free plan. Use a persistent disk and point `DB_PATH` to it |
 
 ---
 
