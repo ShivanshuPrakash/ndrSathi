@@ -12,6 +12,9 @@ const { makeDb } = require('./db');
 const { TmsClient } = require('./tmsClient');
 const { createOrchestrator } = require('./orchestrator');
 const { suggestionsFor } = require('./suggestions');
+const { createTts } = require('./tts');
+const { speakable } = require('./templates');
+const { maskPii } = require('./pii');
 
 const PUBLIC_DIR = path.join(process.cwd(), 'public');
 
@@ -136,6 +139,10 @@ function createApp(overrides = {}) {
       db,
       rateLimitPerMin: config.tmsRateLimitPerMin,
     });
+  const geminiKey = overrides.geminiApiKey !== undefined ? overrides.geminiApiKey : config.geminiApiKey;
+  const tts = overrides.tts || createTts({ apiKey: geminiKey, model: config.geminiTtsModel, voice: config.geminiTtsVoice });
+  // Client rule: no addresses or phone numbers in third-party AI logs
+  const safeForVoice = (text) => maskPii(text) === text;
   const orchestrator =
     overrides.orchestrator ||
     createOrchestrator({
@@ -143,7 +150,19 @@ function createApp(overrides = {}) {
       tmsClient,
       geminiApiKey: overrides.geminiApiKey !== undefined ? overrides.geminiApiKey : config.geminiApiKey,
       geminiModel: config.geminiModel,
+      onCallScript: (text) => { if (safeForVoice(text)) tts.speak(text); },
     });
+  // Messages sent from the chat page are answered in the background, one at a time per chat
+  const queues = new Map(); // conversation_id -> { tail, size }
+  function queueMessage(convId, text, meta) {
+    const q = queues.get(convId) || { tail: Promise.resolve(), size: 0 };
+    queues.set(convId, q);
+    q.size++;
+    q.tail = q.tail
+      .then(() => orchestrator.handleCustomerMessage(convId, text, { meta }))
+      .catch((err) => logger.error('Queued message failed', { err: err.message }))
+      .finally(() => { if (--q.size === 0) queues.delete(convId); });
+  }
   const enableEvalHooks = overrides.enableEvalHooks !== undefined ? overrides.enableEvalHooks : config.enableEvalHooks;
 
   function sanitizeConversation(conv) {
@@ -169,6 +188,8 @@ function createApp(overrides = {}) {
       backup_preferences: conv.backup_preferences_json ? JSON.parse(conv.backup_preferences_json) : [],
       location: conv.location_json ? JSON.parse(conv.location_json) : null,
       prepaid_priority: Boolean(conv.prepaid_priority),
+      attention_message: conv.attention_message || null,
+      reminder_offer: conv.reminder_offer || null,
       delivery_day_reminder_sent: Boolean(conv.delivery_day_reminder_sent),
       voice_call_simulated: Boolean(conv.voice_call_simulated),
       first_message_at: conv.first_message_at,
@@ -355,7 +376,7 @@ function createApp(overrides = {}) {
       }
 
       // ---- Customer Web Chat API (token-scoped: customer can ONLY see their own chat) ----
-      const chatMatch = pathname.match(/^\/api\/chat\/([^/]+)(?:\/(messages|location|voice|call))?$/);
+      const chatMatch = pathname.match(/^\/api\/chat\/([^/]+)(?:\/(messages|location|voice|call|speech))?$/);
       if (chatMatch) {
         const convId = decodeURIComponent(chatMatch[1]);
         const sub = chatMatch[2] || '';
@@ -373,6 +394,7 @@ function createApp(overrides = {}) {
             sender: m.sender,
             text: m.text,
             created_at: m.created_at,
+            client_id: m.meta_json ? JSON.parse(m.meta_json)?.client_id : undefined,
           }));
           return sendJson(res, 200, {
             conversation_id: conv.conversation_id,
@@ -391,6 +413,7 @@ function createApp(overrides = {}) {
             location: conv.location_json ? JSON.parse(conv.location_json) : null,
             call: conv.call_status === 'ringing' && !conv.human_takeover ? { status: 'ringing', started_at: conv.call_started_at } : null,
             messages: msgs,
+            typing: queues.has(convId) && !conv.human_takeover,
           });
         }
 
@@ -398,6 +421,10 @@ function createApp(overrides = {}) {
           const body = await readJsonBody(req);
           if (!body.text || !String(body.text).trim()) {
             return sendJson(res, 400, { error: 'text is required' });
+          }
+          if (body.async) {
+            queueMessage(convId, String(body.text).trim(), { client_id: String(body.client_id || '').slice(0, 40) });
+            return sendJson(res, 202, { queued: true });
           }
           const result = await orchestrator.handleCustomerMessage(convId, String(body.text).trim());
           return sendJson(res, 200, {
@@ -414,7 +441,24 @@ function createApp(overrides = {}) {
           }
           const out = orchestrator.answerCall(convId);
           if (out.skipped) return sendJson(res, 409, { error: 'No call is ringing' });
-          return sendJson(res, 200, { ok: true, text: out.text });
+          return sendJson(res, 200, { ok: true, text: out.text, message_id: out.id });
+        }
+
+        // Audio for bot lines of this chat only; no free text is accepted
+        if (sub === 'speech' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const ids = Array.isArray(body.message_ids) ? body.message_ids.slice(0, 4) : [];
+          const wanted = db.getMessages(convId).filter((m) => m.sender === 'bot' && ids.includes(m.id));
+          let lang = conv.language || 'en';
+          const lines = wanted.map((m) => {
+            const meta = JSON.parse(m.meta_json || '{}');
+            if (meta.spoken) { lang = meta.spoken_lang; return { text: meta.spoken, private: false }; }
+            return { text: speakable(m.text, lang), private: /address|pincode/.test(meta.action || '') };
+          });
+          const text = lines.map((l) => l.text).join(' ');
+          const isPrivate = lines.some((l) => l.private) || !safeForVoice(text) || (ndr?.address_line1 && text.includes(ndr.address_line1));
+          const audio = isPrivate ? null : await tts.speak(text);
+          return sendJson(res, 200, { audio, text, lang });
         }
 
         if (sub === 'location' && method === 'DELETE') {
@@ -466,6 +510,10 @@ function createApp(overrides = {}) {
             detail: 'Customer voice note transcribed locally before confirmation',
             sentToCourier: false,
           });
+          if (body.async) {
+            queueMessage(convId, transcript, { source: 'voice_transcript', client_id: String(body.client_id || '').slice(0, 40) });
+            return sendJson(res, 202, { queued: true });
+          }
           const result = await orchestrator.handleCustomerMessage(convId, transcript, {
             meta: { source: 'voice_transcript' },
           });
@@ -541,13 +589,13 @@ function createApp(overrides = {}) {
               (SELECT m.id FROM messages m WHERE m.conversation_id = c.conversation_id ORDER BY m.id DESC LIMIT 1) AS last_message_id
             FROM conversations c
             ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-            ORDER BY c.updated_at DESC LIMIT 200
+            ORDER BY c.needs_attention DESC, c.updated_at DESC LIMIT 200
           `;
           const rows = db.db.prepare(sql).all(...params);
           return sendJson(res, 200, { conversations: rows.map(sanitizeConversation) });
         }
 
-        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|remind|delivery-day-reminder|call|flag-wrong-reschedule))?$/);
+        const opsConvMatch = pathname.match(/^\/api\/ops\/conversations\/([^/]+)(?:\/(takeover|release|reply|checked|remind|delivery-day-reminder|call|flag-wrong-reschedule))?$/);
         if (opsConvMatch) {
           const convId = decodeURIComponent(opsConvMatch[1]);
           const action = opsConvMatch[2] || '';
@@ -611,6 +659,12 @@ function createApp(overrides = {}) {
             return sendJson(res, 200, { ok: true, human_takeover: false });
           }
 
+          if (action === 'checked' && method === 'POST') {
+            db.updateConversation(convId, { needs_attention: 0, attention_message: null, ...(conv.status === 'needs_attention' ? { status: 'active' } : {}) });
+            db.addTimeline({ ndrId: conv.ndr_id, awb: conv.awb, conversationId: convId, eventType: 'MARKED_CHECKED', detail: `Checked by ${opsUser}`, sentToCourier: false });
+            return sendJson(res, 200, { ok: true });
+          }
+
           if (action === 'reply' && method === 'POST') {
             const body = await readJsonBody(req);
             const text = String(body.text || '').trim();
@@ -633,7 +687,7 @@ function createApp(overrides = {}) {
           }
 
           if (action === 'delivery-day-reminder' && method === 'POST') {
-            const r = orchestrator.sendDeliveryDayReminder(convId, { ignoreQuietHours: true });
+            const r = orchestrator.deliverReminder(convId, { ignoreQuietHours: true });
             return sendJson(res, 200, r);
           }
 
@@ -751,6 +805,10 @@ function createApp(overrides = {}) {
       if (now.getTime() - new Date(row.call_started_at).getTime() >= config.callRingSeconds * 1000) {
         orchestrator.endRinging(row.conversation_id, 'missed');
       }
+    }
+    // Delivery reminders the customer asked for
+    for (const row of db.db.prepare("SELECT conversation_id FROM conversations WHERE reminder_offer IN ('message', 'call') AND delivery_day_reminder_sent = 0 AND status = 'saved_awaiting_delivery' AND reminder_due_at <= ?").all(now.toISOString())) {
+      orchestrator.deliverReminder(row.conversation_id, { now, ignoreQuietHours: delaySeconds > 0 });
     }
     const rows = db.db.prepare(`
       SELECT c.conversation_id, c.brand, c.first_message_at, c.last_reminder_at, c.call_started_at, c.call_status

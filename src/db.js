@@ -167,7 +167,7 @@ function makeDb(dbPath) {
   `);
 
   // Columns added after the first release, so an existing database keeps working.
-  for (const column of ['call_status TEXT', 'call_started_at TEXT']) {
+  for (const column of ['call_status TEXT', 'call_started_at TEXT', 'call_purpose TEXT', 'attention_message TEXT', 'reminder_offer TEXT', 'reminder_due_at TEXT']) {
     try { db.exec(`ALTER TABLE conversations ADD COLUMN ${column}`); } catch {}
   }
 

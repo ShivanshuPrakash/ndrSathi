@@ -43,6 +43,10 @@ These are targets, not measured results.
 | One reminder, then ops team | ✅ Working, tested |
 | 📞 Automatic call to a silent customer | ✅ Browser demo (no real phone number is dialled) |
 | 📞 Manual **Call customer** button in the console | ✅ Browser demo |
+| WhatsApp-style send: instant bubble, ticks, typing dots | ✅ Working |
+| Red flag and alert when a chat needs a person | ✅ Working, tested |
+| Delivery reminder by message or call, as the customer chooses | ✅ Working, tested |
+| Gemini voice on calls, browser voice as fallback | 🟡 Tested with a stand-in, not with a live key |
 | Voice note with transcript check | ✅ Depends on browser speech support |
 | Live location pin | ✅ Saved by us, not sent to courier |
 | Ops console: filters, takeover, timeline, metrics | ✅ Working |
@@ -66,6 +70,16 @@ These are targets, not measured results.
 <tr>
 <td align="center"><img src="docs/images/chat-after-call.jpg" alt="Chat after the call" width="300"><br><b>After the call:</b> everything is in the chat</td>
 <td align="center"><img src="docs/images/chat-address.jpg" alt="Address confirmation" width="300"><br><b>Address fix:</b> pincode checked, then confirmed</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/chat-typing.jpg" alt="Ticks and typing indicator" width="300"><br><b>Ticks and typing dots</b></td>
+<td align="center"><img src="docs/images/chat-reminder.jpg" alt="Reminder choice" width="300"><br><b>Reminder choice after booking</b></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/ops-flag.jpg" alt="Chat flagged for a person"><br><b>Needs a person:</b> alert bar, reason and the customer's words</td>
 </tr>
 </table>
 
@@ -159,6 +173,27 @@ flowchart TD
 
 ---
 
+## 🚩 When a person is needed
+
+| Trigger | What happens |
+|---|---|
+| Reply the bot cannot understand | Flagged at once; handed over after the second one |
+| Damaged or wrong item, asks for a person | Handed over |
+| Another language script, such as Bengali or Telugu | Handed over |
+| Abuse, failed booking, no reply | Handed over |
+
+The console shows a red alert bar, the reason and the customer's words. **Mark as checked** clears it.
+
+## ⏰ Delivery reminder
+
+After booking for a later day, the customer picks **Message**, **Call** or **No**. It is sent at 9 AM on the delivery day, or 6 PM the evening before for a morning slot. An unanswered reminder call becomes a message.
+
+## 🔊 Call voice
+
+Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set, otherwise with the browser voice. Address confirmations and text containing addresses or phone numbers are never sent to it. Gemini's free tier may use content to improve Google's products, so use test data.
+
+---
+
 ## 🧠 How a reply is understood
 
 1. **Rules first.** `src/nlu.js` detects intent, day, slot, pincode and language.
@@ -177,8 +212,8 @@ flowchart TD
 | `node:sqlite` | Keys, opt-outs and history without a separate database |
 | Plain HTML, CSS, JavaScript | Fast pages for chat and console |
 | Web Speech API | Voice note and demo call |
-| Gemini API (optional) | Fallback for unclear replies |
-| `node:test` | 21 tests |
+| Gemini API (optional) | Fallback for unclear replies, call voice |
+| `node:test` | 26 tests |
 | Docker, Render | Deployment |
 
 ---
@@ -195,10 +230,12 @@ flowchart TD
 | POST | `/api/chat/{id}/messages` · `/voice` · `/location` | Customer input |
 | DELETE | `/api/chat/{id}/location` | Remove the location pin |
 | POST | `/api/chat/{id}/call` | Answer or decline a ringing call |
+| POST | `/api/chat/{id}/speech` | Audio for the bot's own lines |
 | POST | `/api/ops/login` · `/logout` | Console sign-in |
 | GET | `/api/ops/metrics` · `/conversations` · `/conversations/{id}` | Console data |
 | POST | `/api/ops/conversations/{id}/call` | Call the customer |
 | POST | `/api/ops/conversations/{id}/takeover` · `/release` · `/reply` | Human takeover |
+| POST | `/api/ops/conversations/{id}/checked` | Clear a flag |
 | POST | `/api/ops/poll-now` · `/seed-demo` | Fetch orders, create a demo order |
 
 Eval hooks need `ENABLE_EVAL_HOOKS=true`. Request and response shapes:
@@ -224,6 +261,7 @@ ndrSathi/
 │   ├── pii.js            # Masking
 │   ├── safety.js         # Promise guard
 │   ├── llm.js            # Optional Gemini classifier
+│   ├── tts.js            # Gemini call voice
 │   └── db.js             # SQLite
 ├── public/               # Landing page, chat, ops console
 ├── tests/                # Automated tests
@@ -253,6 +291,7 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 | `TMS_API_KEY` | TMS sandbox key |
 | `OPS_PASSWORD`, `OPS_SESSION_SECRET` | Console security |
 | `GEMINI_API_KEY` | Optional AI fallback |
+| `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE` | Call voice (optional) |
 | `ENABLE_EVAL_HOOKS` | Turn on the test hooks |
 | `NO_REPLY_DELAY_SECONDS` | Demo timing for reminder and call (`0` = normal) |
 | `CALL_RING_SECONDS` | How long a call rings (default 60) |
@@ -263,7 +302,7 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
 | Check | Result |
 |---|---|
-| `npm test` | 21 / 21 |
+| `npm test` | 26 / 26 |
 | Sample conversations from the pilot pack | 300 / 300 |
 | Extra hard messages (written by us) | 97 / 100 |
 

@@ -19,7 +19,17 @@ function dayButton(date, slot, lang) {
   return { label: `${dayName(dow, lang)} ${slotWord}`, text: `${dayName(dow, lang)} ${sendSlot}` };
 }
 
+const REMINDER = {
+  en: [['Message me', 'message'], ['Call me', 'call'], ['No', 'no']],
+  hinglish: [['Message karein', 'message'], ['Call karein', 'call'], ['Nahi', 'nahi']],
+  hi: [['मैसेज करें', 'मैसेज'], ['कॉल करें', 'कॉल'], ['नहीं', 'नहीं']],
+  ta: [['மெசேஜ்', 'மெசேஜ்'], ['கால்', 'கால்'], ['வேண்டாம்', 'வேண்டாம்']],
+};
+
 function suggestionsFor(conv, now = new Date()) {
+  if (conv && conv.state === 'RESOLVED' && conv.reminder_offer === 'asked' && !conv.human_takeover) {
+    return (REMINDER[conv.language] || REMINDER.en).map(([label, text]) => ({ label, text }));
+  }
   if (!conv || conv.human_takeover || ['OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS', 'RESOLVED'].includes(conv.state)) return [];
   const lang = WORDS[conv.language] ? conv.language : 'en';
   const w = WORDS[lang];

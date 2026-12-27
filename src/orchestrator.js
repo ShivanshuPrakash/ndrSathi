@@ -5,7 +5,7 @@ const { config } = require('./config');
 const { maskPii, extractAddressLocally } = require('./pii');
 const { checkOutgoingSafety } = require('./safety');
 const { classifyWithGemini } = require('./llm');
-const { parseCustomerTurn } = require('./nlu');
+const { parseCustomerTurn, isOutOfScope, isUnsupportedLanguage, parseReminderChoice } = require('./nlu');
 const {
   toIstParts,
   addDaysIst,
@@ -14,6 +14,7 @@ const {
   findNearestAllowedSlot,
   isQuietHours,
   isPastChangeCutoff,
+  reminderTimeFor,
 } = require('./dates');
 const templates = require('./templates');
 
@@ -25,7 +26,7 @@ function getPrimaryItemName(ndrRow) {
   return 'order';
 }
 
-function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey, geminiModel = config.geminiModel, fetchImpl = global.fetch, nowFn = () => new Date() }) {
+function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey, geminiModel = config.geminiModel, fetchImpl = global.fetch, nowFn = () => new Date(), onCallScript = null }) {
   function safeBotSend(conv, rawText, meta = null) {
     const check = checkOutgoingSafety(rawText);
     const lang = conv.language || 'en';
@@ -40,8 +41,8 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         sentToCourier: false,
       });
     }
-    db.addMessage(conv.conversation_id, 'bot', textToSend, textToSend, meta);
-    return { text: textToSend };
+    const id = db.addMessage(conv.conversation_id, 'bot', textToSend, textToSend, meta);
+    return { text: textToSend, id };
   }
 
   /**
@@ -100,6 +101,33 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
    * synchronously before returning (so eval hooks & web chat always get final replies).
    */
   async function handleCustomerMessage(conversationId, rawText, opts = {}) {
+    const before = db.getConversationById(conversationId);
+    const out = await processCustomerMessage(conversationId, rawText, opts);
+    const after = db.getConversationById(conversationId);
+    // Keep the words that raised the flag, not whatever was typed afterwards
+    if (after.needs_attention && (!after.attention_message || after.attention_reason !== before.attention_reason)) {
+      db.updateConversation(conversationId, { attention_message: String(rawText || '').slice(0, 300) });
+      out.conversation = db.getConversationById(conversationId);
+    }
+    return out;
+  }
+
+  // Passes a chat the bot cannot solve to a person, and says so to the customer
+  function flagForPerson({ conv, ndr, reason, detail, reply, outgoing }) {
+    db.updateConversation(conv.conversation_id, {
+      state: 'HANDOFF_OPS',
+      status: 'needs_attention',
+      outcome: 'handoff_ops',
+      needs_attention: 1,
+      attention_reason: reason,
+      pending_action_json: null,
+    });
+    db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId: conv.conversation_id, eventType: 'NEEDS_PERSON', detail, sentToCourier: false });
+    reply(templates.handoffToOps({ lang: conv.language || 'en' }), { action: 'handoff_ops' });
+    return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conv.conversation_id) };
+  }
+
+  async function processCustomerMessage(conversationId, rawText, opts = {}) {
     const conv = db.getConversationById(conversationId);
     if (!conv) throw new Error('Conversation not found');
     const ndr = db.getNdrById(conv.ndr_id);
@@ -160,7 +188,10 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     // If rule-based NLU returned "unclear" and Gemini API key is available, ask Gemini using MASKED text only
     let effectiveIntent = parsed.intent;
     let llmHint = null;
-    if (effectiveIntent === 'unclear' && geminiApiKey && !opts.skipLlm) {
+    // Answers the code can already handle never wait for Gemini
+    const handledByCode = (conv.reminder_offer === 'asked' && conv.state === 'RESOLVED' && parseReminderChoice(rawText))
+      || isOutOfScope(rawText) || isUnsupportedLanguage(rawText) || conv.state === 'HANDOFF_OPS';
+    if (effectiveIntent === 'unclear' && geminiApiKey && !opts.skipLlm && !handledByCode) {
       llmHint = await classifyWithGemini({
         maskedText: masked,
         reasonCode: ndr.reason_code,
@@ -189,6 +220,35 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     const reply = (text, meta = null) => {
       outgoing.push(safeBotSend({ ...conv, language: lang }, text, meta));
     };
+
+    // The customer understood again: drop the early "not understood" flag
+    if (conv.attention_reason === 'not_understood' && effectiveIntent !== 'unclear') {
+      db.updateConversation(conversationId, { needs_attention: 0, attention_reason: null, attention_message: null });
+    }
+
+    const safetyIntent = ['opt_out', 'abuse', 'no_promise'].includes(effectiveIntent);
+
+    // Answer to the reminder question
+    if (!safetyIntent && !pending && conv.state === 'RESOLVED' && conv.reminder_offer === 'asked' && !(parsed.preferences || []).length) {
+      const choice = parseReminderChoice(rawText);
+      if (choice) {
+        const confirmed = JSON.parse(conv.confirmed_action_json || '{}');
+        const due = config.noReplyDelaySeconds > 0
+          ? new Date(now.getTime() + config.noReplyDelaySeconds * 1000)
+          : reminderTimeFor(confirmed.date, confirmed.slot);
+        db.updateConversation(conversationId, { reminder_offer: choice, reminder_due_at: choice === 'no' ? null : due.toISOString() });
+        db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: 'REMINDER_CHOICE', detail: choice === 'no' ? 'No reminder wanted' : `Reminder by ${choice}`, sentToCourier: false });
+        reply(templates.reminderSet({ lang, choice }), { action: 'reminder_choice', choice });
+        return { messages: outgoing, conversation: db.getConversationById(conversationId) };
+      }
+    }
+
+    if (!safetyIntent && isUnsupportedLanguage(rawText)) {
+      return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'unsupported_language', detail: 'Message in a language the bot does not speak', reply, outgoing });
+    }
+    if (['unclear', 'redirect'].includes(effectiveIntent) && isOutOfScope(rawText)) {
+      return flagForPerson({ conv: { ...conv, language: lang }, ndr, reason: 'out_of_scope', detail: 'Customer needs help the bot cannot give', reply, outgoing });
+    }
 
     // After a booking is done, "ok thanks" must not reopen the case or push it to ops
     if (!pending && conv.state === 'RESOLVED' && (effectiveIntent === 'unclear' || effectiveIntent === 'confirm_yes')) {
@@ -482,6 +542,12 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return proposeReattempt({ conv: { ...conv, language: lang }, ndr, parsed: { ...parsed, preferences: prefs }, now, reply, outgoing });
     }
 
+    // Already with the team: acknowledge briefly instead of repeating the handover
+    if (conv.state === 'HANDOFF_OPS') {
+      reply(templates.teamHasIt({ lang }), { action: 'team_has_it' });
+      return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conversationId) };
+    }
+
     // 13. Unclear reply -> ask once more, then hand to ops
     const nextUnclear = (conv.unclear_count || 0) + 1;
     if (nextUnclear >= 2) {
@@ -506,7 +572,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return { messages: outgoing, outcome: 'handoff_ops', conversation: db.getConversationById(conversationId) };
     }
 
-    db.updateConversation(conversationId, { unclear_count: nextUnclear });
+    db.updateConversation(conversationId, { unclear_count: nextUnclear, needs_attention: 1, attention_reason: 'not_understood' });
     reply(templates.askAgainUnclear({ lang }), { action: 'ask_again' });
     return { messages: outgoing, outcome: 'unclear', conversation: db.getConversationById(conversationId) };
   }
@@ -631,12 +697,22 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
           needs_attention: 0,
           attention_reason: null,
           resolved_at: db.nowIso(),
+          reminder_offer: null,
+          reminder_due_at: null,
+          delivery_day_reminder_sent: 0,
         });
         reply(templates.reattemptDone({ lang, date: pending.date, slot: pending.slot }), {
           action: 'reattempt',
           date: pending.date,
           slot: pending.slot,
         });
+        // Ask only for a later day, and only if there is still time to remind. Eval chats stay as specified.
+        const at = nowFn();
+        const later = pending.date > toIstParts(at).dateStr && (config.noReplyDelaySeconds > 0 || reminderTimeFor(pending.date, pending.slot) > at);
+        if (later && !conv.eval_mode) {
+          db.updateConversation(conversationId, { reminder_offer: 'asked' });
+          reply(templates.askReminder({ lang }), { action: 'ask_reminder' });
+        }
         return { messages: outgoing, outcome: 'reattempt', conversation: db.getConversationById(conversationId) };
       }
 
@@ -802,16 +878,29 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
    * Voice call. It rings on the customer's chat page (no telephone network is used).
    * Started automatically for silent customers, or by an operator from the console.
    */
-  function startCall(conversationId, { by = 'automatic' } = {}) {
+  function callLine(conv, ndr, purpose) {
+    const lang = conv.language || 'en';
+    const confirmed = JSON.parse(conv.confirmed_action_json || '{}');
+    const build = (l) => purpose === 'reminder'
+      ? templates.reminderCallScript({ lang: l, brand: ndr.brand, slot: confirmed.slot, tomorrow: confirmed.date > toIstParts(nowFn()).dateStr })
+      : templates.callScript({ lang: l, reasonCode: ndr.reason_code, brand: ndr.brand });
+    // Hindi words in Latin letters are read badly, so Hinglish is spoken from the Devanagari script
+    const spokenLang = lang === 'hinglish' ? 'hi' : lang;
+    return { text: build(lang), spoken: templates.speakable(build(spokenLang), spokenLang), spokenLang };
+  }
+
+  function startCall(conversationId, { by = 'automatic', purpose = 'followup' } = {}) {
     const conv = db.getConversationById(conversationId);
     if (!conv) return { skipped: true, reason: 'not_found' };
     const ndr = db.getNdrById(conv.ndr_id);
     if (!ndr || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) return { skipped: true, reason: 'opted_out' };
     if (conv.human_takeover) return { skipped: true, reason: 'human_takeover' };
-    if (['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE'].includes(conv.state)) return { skipped: true, reason: 'closed' };
+    const closed = purpose === 'reminder' ? ['OPTED_OUT', 'CLOSED_ABUSE'] : ['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE'];
+    if (closed.includes(conv.state)) return { skipped: true, reason: 'closed' };
     if (conv.call_status === 'ringing') return { skipped: true, reason: 'already_ringing' };
     db.updateConversation(conversationId, {
       call_status: 'ringing',
+      call_purpose: purpose,
       call_started_at: (nowFn()).toISOString(),
       voice_call_simulated: 1,
     });
@@ -820,9 +909,11 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       awb: conv.awb,
       conversationId,
       eventType: 'CALL_STARTED',
-      detail: by === 'automatic' ? 'Automatic call: no reply to messages' : `Call started by ${by}`,
+      detail: purpose === 'reminder' ? 'Delivery reminder call' : by === 'automatic' ? 'Automatic call: no reply to messages' : `Call started by ${by}`,
       sentToCourier: false,
     });
+    // Prepare the voice while the phone rings
+    if (onCallScript) onCallScript(callLine(conv, ndr, purpose).spoken);
     return { ringing: true };
   }
 
@@ -838,6 +929,11 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       detail: { answered: 'Customer answered', declined: 'Customer declined', missed: 'Not answered' }[result] || result,
       sentToCourier: false,
     });
+    // A reminder call that is not picked up becomes a message
+    if (conv.call_purpose === 'reminder' && (result === 'declined' || result === 'missed')) {
+      db.updateConversation(conversationId, { delivery_day_reminder_sent: 0 });
+      sendDeliveryDayReminder(conversationId, { ignoreQuietHours: true });
+    }
     return true;
   }
 
@@ -849,8 +945,23 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     if (conv.state === 'HANDOFF_OPS') {
       db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, needs_attention: 0, attention_reason: null, unclear_count: 0 });
     }
-    const script = templates.callScript({ lang: conv.language || 'en', reasonCode: ndr.reason_code, brand: ndr.brand });
-    return safeBotSend(conv, script, { type: 'call' });
+    const line = callLine(conv, ndr, conv.call_purpose);
+    return safeBotSend(conv, line.text, { type: 'call', spoken: line.spoken, spoken_lang: line.spokenLang });
+  }
+
+  // The reminder the customer chose: a call or a message
+  function deliverReminder(conversationId, opts = {}) {
+    const conv = db.getConversationById(conversationId);
+    if (!conv || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) return { skipped: true };
+    if (conv.reminder_offer === 'no') return { skipped: true, reason: 'declined' };
+    const confirmed = JSON.parse(conv.confirmed_action_json || '{}');
+    if (confirmed.date && confirmed.date < toIstParts(opts.now || nowFn()).dateStr) return { skipped: true, reason: 'past' };
+    if (!opts.ignoreQuietHours && isQuietHours(opts.now || nowFn(), config.quietHoursStart, config.quietHoursEnd)) return { skipped: true, reason: 'quiet_hours' };
+    if (conv.reminder_offer !== 'call') return sendDeliveryDayReminder(conversationId, opts);
+    const out = startCall(conversationId, { purpose: 'reminder' });
+    if (!out.ringing) return { skipped: true, reason: out.reason };
+    db.updateConversation(conversationId, { delivery_day_reminder_sent: 1 });
+    return { sent: true, call: true };
   }
 
   /**
@@ -869,7 +980,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return { skipped: true, reason: 'quiet_hours' };
     }
     const confirmed = conv.confirmed_action_json ? JSON.parse(conv.confirmed_action_json) : {};
-    const msg = templates.deliveryDayReminder({ lang: conv.language || 'en', brand: ndr.brand, slot: confirmed.slot || 'morning' });
+    const msg = templates.deliveryDayReminder({ lang: conv.language || 'en', brand: ndr.brand, slot: confirmed.slot || 'morning', tomorrow: Boolean(confirmed.date) && confirmed.date > toIstParts(now).dateStr });
     safeBotSend(conv, msg, { type: 'delivery_day_reminder' });
     db.updateConversation(conversationId, { delivery_day_reminder_sent: 1 });
     db.addTimeline({
@@ -891,6 +1002,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     endRinging,
     answerCall,
     sendDeliveryDayReminder,
+    deliverReminder,
   };
 }
 

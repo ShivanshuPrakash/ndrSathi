@@ -10,6 +10,7 @@
 ## 2. What Was Left Out & Why
 - **Live delivery-boy tracking**: Explicitly excluded from pilot scope; adds high mobile/telemetry complexity without solving NDR resolution.
 - **Real phone calls**: No telephony provider is connected. A silent customer gets one reminder; if still silent, the case moves to ops and the bot rings the customer's chat page at the same moment, so the reminder-then-ops rule is unchanged and the call is an extra chance to rescue. The browser speaks and listens; it only rings while the page is open. Production would swap this for a telephony provider behind the same `startCall` step.
+- **Speech-to-speech AI calls**: Gemini only turns the bot's fixed replies into audio. Listening stays in the browser and booking stays in plain code, so a voice model can never decide what is written to the courier. Addresses are never sent to it.
 - **Real WhatsApp Business API (BSP)**: Web chat simulates the WhatsApp UX for fast pilot validation and deterministic eval testing without Meta template approval delays.
 - **Multi-node distributed rate limiter**: Per-process rolling-window limiter is sufficient for a single-instance pilot. For multi-replica production rollout, swap the bucket state to Redis.
 

@@ -53,6 +53,8 @@ const config = {
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   // gemini-2.0 models are retired; an old .env value must not silently disable the fallback.
   geminiModel: !process.env.GEMINI_MODEL || process.env.GEMINI_MODEL.startsWith('gemini-2.0') ? 'gemini-3.8-flash' : process.env.GEMINI_MODEL,
+  geminiTtsModel: process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts',
+  geminiTtsVoice: process.env.GEMINI_TTS_VOICE || 'Kore',
   tmsPollMaxPages: intEnv('TMS_POLL_MAX_PAGES', 40),
   opsUsername: process.env.OPS_USERNAME || 'admin',
   opsPassword: process.env.OPS_PASSWORD || '',

@@ -519,3 +519,70 @@ describe('No-reply call', () => {
     assert.equal(app.orchestrator.startCall(id, { by: 'admin' }).skipped, true);
   });
 });
+
+describe('Flags, reminders and queued messages', () => {
+  const tms = { scheduleReattempt: async () => ({}), optOut: async () => ({}) };
+  const start = (overrides = {}) => {
+    const app = createApp({ dbPath: ':memory:', tmsClient: tms, geminiApiKey: '' });
+    const id = app.orchestrator.ingestNdrEvent(makeSampleNdr({ preferred_language: 'en', ...overrides }), 'poll').conversation.conversation_id;
+    const say = (text) => app.orchestrator.handleCustomerMessage(id, text);
+    return { app, id, say, get: () => app.db.getConversationById(id) };
+  };
+
+  test('a message the bot cannot understand is flagged with the exact words, and cleared once understood', async () => {
+    const { say, get } = start();
+    await say('kemonache');
+    assert.equal(get().needs_attention, 1);
+    assert.equal(get().attention_message, 'kemonache');
+    await say('tomorrow evening');
+    assert.equal(get().needs_attention, 0);
+    await say('xyzzy'); await say('blorp'); await say('hello??');
+    assert.equal(get().attention_message, 'blorp');
+  });
+
+  test('damaged product and unsupported script go straight to a person', async () => {
+    const a = start();
+    await a.say('the product is damaged');
+    assert.equal(a.get().attention_reason, 'out_of_scope');
+    const b = start();
+    await b.say('আপনি কেমন আছেন');
+    assert.equal(b.get().attention_reason, 'unsupported_language');
+  });
+
+  test('after booking the customer picks a reminder, and a call reminder rings', async () => {
+    const { app, id, say, get } = start();
+    await say('tomorrow evening');
+    const booked = await say('yes');
+    assert.match(booked.messages.at(-1).text, /MESSAGE, CALL or NO/);
+    await say('call');
+    assert.equal(get().reminder_offer, 'call');
+    app.runReminderCycle(new Date(Date.parse(get().reminder_due_at) + 1000), { delaySeconds: 1 });
+    assert.equal(get().call_status, 'ringing');
+    assert.match(app.orchestrator.answerCall(id).text, /reminder call/);
+  });
+
+  test('no reminder means none, and a missed reminder call becomes a message', async () => {
+    const no = start();
+    await no.say('tomorrow evening'); await no.say('yes'); await no.say('no');
+    assert.equal(no.app.orchestrator.deliverReminder(no.id, { ignoreQuietHours: true }).reason, 'declined');
+    const c = start();
+    await c.say('tomorrow evening'); await c.say('yes'); await c.say('call');
+    c.app.orchestrator.deliverReminder(c.id, { ignoreQuietHours: true });
+    c.app.orchestrator.endRinging(c.id, 'missed');
+    assert.match(c.app.db.getMessages(c.id).at(-1).text, /delivery tomorrow/);
+  });
+
+  test('address confirmations are never sent to the Gemini voice', async () => {
+    const spoken = [];
+    const app = createApp({ dbPath: ':memory:', geminiApiKey: '', tts: { speak: async (t) => { spoken.push(t); return 'QUJD'; } }, tmsClient: { checkPincode: async () => ({ valid: true, serviceable: true }) } });
+    const conv = app.orchestrator.ingestNdrEvent(makeSampleNdr({ reason_code: 'ADDRESS_ISSUE', preferred_language: 'en' }), 'poll').conversation;
+    const out = await app.orchestrator.handleCustomerMessage(conv.conversation_id, 'Flat 4, MG Road, 411021');
+    await new Promise((r) => app.server.listen(0, r));
+    const id = app.db.getMessages(conv.conversation_id).at(-1).id;
+    const res = await fetch(`http://127.0.0.1:${app.server.address().port}/api/chat/${conv.conversation_id}/speech?token=${conv.customer_token}`, { method: 'POST', body: JSON.stringify({ message_ids: [id] }) });
+    assert.equal(out.messages.length, 1);
+    assert.equal((await res.json()).audio, null);
+    assert.equal(spoken.length, 0);
+    app.server.close();
+  });
+});

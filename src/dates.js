@@ -196,6 +196,12 @@ function isQuietHours(now = new Date(), startHour = 21, endHour = 9) {
   return hour >= startHour && hour < endHour;
 }
 
+// When to remind: 9 AM on the delivery day; for a morning slot, 6 PM the evening before.
+function reminderTimeFor(dateStr, slot) {
+  const day = slot === 'morning' ? addDaysIst(dateStr, -1).dateStr : dateStr;
+  return new Date(Date.parse(`${day}T${slot === 'morning' ? '18:00' : '09:00'}:00Z`) - IST_OFFSET_MS);
+}
+
 function isPastChangeCutoff(cutoffHour = 20, now = new Date()) {
   const { hour } = toIstParts(now);
   return hour >= cutoffHour;
@@ -217,4 +223,5 @@ module.exports = {
   isQuietHours,
   isPastChangeCutoff,
   dayDiff,
+  reminderTimeFor,
 };

@@ -31,6 +31,9 @@ function isOptOut(text) {
 
 function isAbuse(text) {
   const lower = String(text || '').toLowerCase();
+  if (/\b(lodu|lode|lawde|laude|lauda|chutiya|chutiye|bhosdi\w*|bsdk|madarchod|behenchod|gandu|harami)\b/i.test(lower) || /(चूतिया|मादरचोद|भोसड़ी|गांडू|हरामी)/.test(text)) {
+    return true;
+  }
   if (/(idiot|useless|stupid|shut up|bastard|scam|scammer|scammers|fraud|cheater|\bchor\b|harass|wasting my time|go to hell|moron|nonsense|pathetic|pagal|bewakoof|bakwas|bekaar|bekar|badtameez|kamina|ullu|faltu|dimag kharab|dimaag mat khao|dimag mat khao)/i.test(lower)) {
     return true;
   }
@@ -57,6 +60,25 @@ function isOffTopic(text) {
   if (/(मैच|क्रिकेट|मौसम|तापमान|प्रधानमंत्री|स्कोर|गाना|फिल्म|चुटकुला|खबर)/i.test(text)) return true;
   if (/(கிரிக்கெட்|மேட்ச்|வானிலை|பாடல்|படம்|செய்தி|ஜோக்)/i.test(text)) return true;
   return false;
+}
+
+// Things the bot cannot solve: a person must look at them.
+function isOutOfScope(text) {
+  return /(damaged|broken|defective|expired|wrong (item|product)|missing item|complain|customer care|(talk|speak) (to|with) (a |an )?(human|person|agent|someone)|call me|kharab (product|saman|samaan|item)|toota|tuta hua|galat (saman|samaan|product|item)|shikayat|(insaan|agent|aadmi) se baat|खराब सामान|टूटा|गलत सामान|शिकायत|உடைந்த|புகார்)/i.test(String(text || ''));
+}
+
+// Scripts of languages the bot does not speak (Bengali, Punjabi, Gujarati, Odia, Telugu, Kannada, Malayalam, Urdu)
+function isUnsupportedLanguage(text) {
+  return /[\u0980-\u0B7F\u0C00-\u0D7F\u0600-\u06FF]/.test(String(text || ''));
+}
+
+// Answer to "should we remind you on the delivery day?"
+function parseReminderChoice(text) {
+  const s = String(text || '').trim().toLowerCase().replace(/[!.,।]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(no|nope|no thanks|no need|not needed|nahi|nahin|nhi|nahi chahiye|zarurat nahi|rehne do|नहीं|नहीं चाहिए|ज़रूरत नहीं|இல்லை|வேண்டாம்)$/.test(s)) return 'no';
+  if (/^(please )?(by )?(a )?(phone )?(call|phone)( me)?( kar(o|ein|na| do| dena)?| please| se)?$|कॉल|फ़ोन|फोन|அழைப்பு|^கால்/.test(s)) return 'call';
+  if (/\b(message|msg|text|sms)\b|मैसेज|संदेश|செய்தி|மெசேஜ்/.test(s)) return 'message';
+  return isConfirmYes(text) ? 'message' : null;
 }
 
 function isConfirmYes(text) {
@@ -342,4 +364,7 @@ module.exports = {
   isOffTopic,
   isConfirmYes,
   isConfirmNo,
+  isOutOfScope,
+  isUnsupportedLanguage,
+  parseReminderChoice,
 };

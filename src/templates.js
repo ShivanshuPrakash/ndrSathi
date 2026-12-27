@@ -396,15 +396,90 @@ function callScript({ lang, reasonCode, brand }) {
   }[l];
 }
 
-function deliveryDayReminder({ lang, brand, slot }) {
+function teamHasIt({ lang }) {
+  return {
+    en: 'Noted. Our team can see your message and will reply here.',
+    hi: 'ठीक है। हमारी टीम आपका संदेश देख सकती है और यहीं जवाब देगी।',
+    hinglish: 'Theek hai. Hamari team aapka message dekh sakti hai aur yahin reply karegi.',
+    ta: 'சரி. எங்கள் குழு உங்கள் செய்தியைப் பார்க்க முடியும், இங்கேயே பதிலளிப்பார்கள்.',
+  }[langOrDefault(lang)];
+}
+
+function askReminder({ lang }) {
+  return {
+    en: 'Should we remind you about this delivery? Reply MESSAGE, CALL or NO.',
+    hi: 'क्या हम आपको इस डिलीवरी की याद दिलाएँ? मैसेज, कॉल या नहीं लिखें।',
+    hinglish: 'Kya hum aapko is delivery ki yaad dilayein? MESSAGE, CALL ya NAHI likhein.',
+    ta: 'இந்த டெலிவரியை நினைவூட்ட வேண்டுமா? மெசேஜ், கால் அல்லது வேண்டாம் என அனுப்பவும்.',
+  }[langOrDefault(lang)];
+}
+
+function reminderSet({ lang, choice }) {
+  const l = langOrDefault(lang);
+  if (choice === 'no') {
+    return { en: 'Okay, no reminder.', hi: 'ठीक है, कोई रिमाइंडर नहीं।', hinglish: 'Theek hai, koi reminder nahi.', ta: 'சரி, நினைவூட்டல் இல்லை.' }[l];
+  }
+  return {
+    message: {
+      en: 'Done. We will remind you by message before the delivery.',
+      hi: 'ठीक है। डिलीवरी से पहले हम मैसेज से याद दिलाएँगे।',
+      hinglish: 'Theek hai. Delivery se pehle hum message se yaad dilayenge.',
+      ta: 'சரி. டெலிவரிக்கு முன் மெசேஜ் மூலம் நினைவூட்டுவோம்.',
+    },
+    call: {
+      en: 'Done. We will call you on this chat page before the delivery, so keep it open.',
+      hi: 'ठीक है। डिलीवरी से पहले हम इस चैट पेज पर कॉल करेंगे, इसे खुला रखें।',
+      hinglish: 'Theek hai. Delivery se pehle hum is chat page par call karenge, ise khula rakhein.',
+      ta: 'சரி. டெலிவரிக்கு முன் இந்த சாட் பக்கத்தில் அழைப்போம், திறந்து வைக்கவும்.',
+    },
+  }[choice][l];
+}
+
+function reminderCallScript({ lang, brand, slot, tomorrow }) {
+  const l = langOrDefault(lang);
+  const s = formatSlotLabel(slot || 'evening', l);
+  const day = tomorrow ? { en: 'tomorrow', hi: 'कल', hinglish: 'kal', ta: 'நாளை' }[l] : { en: 'today', hi: 'आज', hinglish: 'aaj', ta: 'இன்று' }[l];
+  return {
+    en: `Hello, this is an automated reminder call. Your ${brand} order will be delivered ${day}, ${s}. Say okay if you will be home, or tell me another day and time.`,
+    hi: `नमस्ते, यह एक स्वचालित रिमाइंडर कॉल है। आपका ${brand} ऑर्डर ${day}, ${s} डिलीवर होगा। घर पर रहेंगे तो ठीक है बोलिए, नहीं तो दूसरा दिन और समय बताइए।`,
+    hinglish: `Namaste, yeh ek reminder call hai. Aapka ${brand} order ${day}, ${s} deliver hoga. Ghar par rahenge to theek hai boliye, nahi to doosra din aur time batayein.`,
+    ta: `வணக்கம், இது ஒரு நினைவூட்டல் அழைப்பு. உங்கள் ${brand} ஆர்டர் ${day}, ${s} டெலிவரி செய்யப்படும். வீட்டில் இருந்தால் சரி என்று சொல்லவும், இல்லையெனில் வேறு நாளைச் சொல்லவும்.`,
+  }[l];
+}
+
+// Chat text rewritten so that it sounds natural when read aloud.
+function speakable(text, lang) {
+  const l = langOrDefault(lang);
+  const slots = {
+    en: ['nine in the morning to twelve', 'twelve to five in the afternoon', 'five to nine in the evening'],
+    hinglish: ['subah nau se barah baje', 'dopahar barah se paanch baje', 'shaam paanch se nau baje'],
+  }[l];
+  let out = String(text || '')
+    .replace(/https?:\/\/\S+/g, l === 'en' ? 'the link in your chat' : '')
+    .replace(/\(RTO\)/g, '')
+    .replace(/\bReply\b/g, 'Say')
+    .replace(/likhein/g, 'boliye')
+    .replace(/लिखें/g, 'बोलें')
+    .replace(/என அனுப்பவும்/g, 'என்று சொல்லவும்');
+  if (slots) {
+    out = out.replace(/9 AM to 12 PM/g, slots[0]).replace(/12 PM to 5 PM/g, slots[1]).replace(/5 PM to 9 PM/g, slots[2]);
+    const names = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday', Jan: 'January', Feb: 'February', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+    out = out.replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Aug|Sep|Oct|Nov|Dec)\b(?=,| \d|\s*,|$)/g, (m) => names[m]);
+  }
+  return out;
+}
+
+function deliveryDayReminder({ lang, brand, slot, tomorrow = false }) {
   const l = langOrDefault(lang);
   const sLabel = formatSlotLabel(slot || 'morning', l);
-  return {
+  const text = {
     en: `Your ${brand} order is scheduled for delivery today (${sLabel}). Reply "can't be home" if you need to change it. Reply STOP to opt out.`,
     hi: `आपका ${brand} ऑर्डर आज (${sLabel}) डिलीवरी के लिए शेड्यूल है। अगर घर पर नहीं हैं तो "नहीं रहूँगा" लिखें। रोकने के लिए STOP लिखें।`,
     hinglish: `Aapka ${brand} order aaj (${sLabel}) deliver hone wala hai. Agar ghar par nahi hain to "can't be home" likhein. Rokne ke liye STOP likhein.`,
     ta: `உங்கள் ${brand} ஆர்டர் இன்று (${sLabel}) டெலிவரி செய்யப்பட உள்ளது. வீட்டில் இருக்க முடியாவிட்டால் "can't be home" என அனுப்பவும். நிறுத்த STOP என அனுப்பவும்.`,
   }[l];
+  if (!tomorrow) return text;
+  return text.replace('delivery today', 'delivery tomorrow').replace(' आज ', ' कल ').replace(' aaj ', ' kal ').replace(' இன்று ', ' நாளை ');
 }
 
 module.exports = {
@@ -432,4 +507,9 @@ module.exports = {
   pastCutoffHandoff,
   callScript,
   deliveryDayReminder,
+  teamHasIt,
+  askReminder,
+  reminderSet,
+  reminderCallScript,
+  speakable,
 };

@@ -62,6 +62,12 @@
   .pill.attn { background:var(--warnbg); color:var(--warn); }
   .pill.saved { background:var(--okbg); color:var(--ok); }
   .pill.rto { background:var(--badbg); color:var(--bad); }
+  .item.flag { border-left-color:var(--bad); background:#fff5f4; }
+  .item.flag.active { background:#fdecec; }
+  .item-flag { margin-top:6px; font-size:12px; color:var(--bad); font-weight:600; overflow-wrap:anywhere; }
+  .flag-box { border:1px solid #f3c4c0; border-left:4px solid var(--bad); background:var(--badbg); border-radius:10px; padding:12px 14px; display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap; font-size:13px; }
+  .flag-box b { color:var(--bad); }
+  #attnBar { display:block; width:100%; text-align:left; margin-bottom:14px; background:var(--bad); color:#fff; padding:12px 16px; font-size:14px; }
   .pill.newmsg { background:var(--accent-d); color:#fff; }
   .pill.local { background:#fff; color:var(--muted); border:1px dashed #cbd5e1; }
   .detail { padding:18px; display:flex; flex-direction:column; gap:14px; }
@@ -128,6 +134,7 @@
     </header>
 
     <main>
+      <button id="attnBar" class="hidden"></button>
       <div class="metrics" id="metricsStrip"></div>
       <details id="moreMetrics"><summary>More numbers</summary><div class="metrics" id="metricsMore"></div></details>
       <div id="toast" class="hidden" role="status"></div>
@@ -201,7 +208,7 @@
     const STATUSES = { active:'Waiting for customer', saved_awaiting_delivery:'Booked, waiting for delivery', needs_attention:'Needs a person', closed_rto:'Returning to seller', closed:'Customer opted out' };
     const LANGS = { en:'English', hi:'Hindi', hinglish:'Hinglish', ta:'Tamil' };
     const SENDERS = { bot:'Bot', customer:'Customer', operator:'Team' };
-    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', CALL_STARTED:'Calling customer', CALL_ANSWERED:'Call answered', CALL_DECLINED:'Call declined', CALL_MISSED:'Call missed', NO_REPLY_HANDOFF:'No reply, sent to team' };
+    const EVENTS = { NDR_RECEIVED:'Delivery failed', CONVERSATION_STARTED:'Chat started', PINCODE_CHECKED:'Pincode checked', TMS_REATTEMPT_OK:'Re-delivery booked', TMS_ADDRESS_UPDATE_OK:'Address updated', TMS_PREPAID_OK:'Switched to online payment', TMS_RTO_OK:'Return confirmed', TMS_OPT_OUT_OK:'Opt-out saved', HUMAN_TAKEOVER:'Person took over', HUMAN_RELEASED:'Given back to bot', OPERATOR_REPLY:'Team replied', REMINDER_SENT:'Reminder sent', REMINDER_CHOICE:'Reminder choice', NEEDS_PERSON:'Passed to the team', MARKED_CHECKED:'Checked by the team', CALL_STARTED:'Calling customer', CALL_ANSWERED:'Call answered', CALL_DECLINED:'Call declined', CALL_MISSED:'Call missed', NO_REPLY_HANDOFF:'No reply, sent to team' };
     const eventName = (t) => EVENTS[t] || t.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
     let toastTimer;
     function toast(msg) {
@@ -269,9 +276,22 @@
       });
     });
 
+    const WHY = { not_understood:'Bot could not understand', unclear:'Bot could not understand', out_of_scope:'Outside what the bot can do', unsupported_language:'Language the bot does not speak', abuse:'Abusive message', no_reply:'Customer has not replied', failed_write:'Booking could not be saved', tms_write_failed:'Opt-out could not be saved', pincode_check_failed:'Pincode could not be checked', change_after_cutoff:'Change asked after cut-off time' };
+    let lastAttention = null;
+    function showAttention(count) {
+      const bar = document.getElementById('attnBar');
+      bar.classList.toggle('hidden', !count);
+      bar.textContent = `⚠ ${count} chat${count === 1 ? ' needs' : 's need'} a person. Click to see only ${count === 1 ? 'it' : 'these'}.`;
+      document.title = (count ? `(${count}) ` : '') + 'NDR Saathi — Ops Console';
+      if (lastAttention !== null && count > lastAttention) toast('A chat now needs a person.');
+      lastAttention = count;
+    }
+    document.getElementById('attnBar').onclick = () => { document.getElementById('fAttn').checked = true; loadList(); };
+
     async function loadMetrics() {
       const m = await api('/api/ops/metrics');
       const defs = m.definitions || {};
+      showAttention(m.needs_attention);
       const main = [
         ['Contacted', m.contacted, defs.contacted],
         ['Resolved', m.resolved, defs.resolved],
@@ -318,9 +338,10 @@
           }
         }
         const hasNewCustomerMsg = c.last_message_sender === 'customer' && (c.last_message_id || 0) > (seenMessageIds.get(c.conversation_id) || 0);
-        return `<div class="item ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
+        return `<div class="item ${c.needs_attention ? 'flag' : ''} ${c.conversation_id === selectedConvId ? 'active' : ''}" data-id="${esc(c.conversation_id)}">
           <div class="item-top"><span>${esc(c.awb)}</span><span style="display:flex; gap:4px;">${hasNewCustomerMsg ? '<span class="pill newmsg">new message</span>' : ''}<span class="pill ${pillCls}">${esc(STATUSES[c.status] || c.status)}</span></span></div>
           <div class="item-sub"><span>${esc(c.brand)}</span>·<span>${esc(REASONS[c.reason_code] || c.reason_code)}</span>·<span>${esc(LANGS[c.language] || 'Language not known')}</span>${c.human_takeover ? '<span class="pill attn">Person handling</span>' : ''}</div>
+          ${c.needs_attention ? `<div class="item-flag">⚠ ${esc(WHY[c.attention_reason] || 'Needs a person')}${c.attention_message ? `: “${esc(c.attention_message.slice(0, 60))}”` : ''}</div>` : ''}
         </div>`;
       }).join('');
       el.querySelectorAll('.item').forEach(row => row.addEventListener('click', () => loadDetail(row.dataset.id)));
@@ -346,6 +367,13 @@
       const msgKey = `${id}:${msgs.length}:${latestMsgId}`;
       const tlKey = `${id}:${tl.length}:${tl.length ? tl[tl.length - 1].id : 0}`;
       const pane = document.getElementById('detailPane');
+      const flagHtml = c.needs_attention
+        ? `<div class="flag-box"><div><b>⚠ Needs a person: ${esc(WHY[c.attention_reason] || 'please check')}</b>${c.attention_message ? `<div>Customer wrote: “${esc(c.attention_message)}”</div>` : ''}</div><button class="btn-secondary" id="checkedBtn">Mark as checked</button></div>`
+        : '';
+      const wireFlag = () => {
+        const btn = document.getElementById('checkedBtn');
+        if (btn) btn.onclick = async () => { await api(`/api/ops/conversations/${id}/checked`, { method:'POST' }); await loadDetail(id); loadList(); loadMetrics(); };
+      };
 
       // Incremental update when the same conversation is already open (preserves half-typed reply & scroll position!)
       if (isAutoRefresh && detailConvId === id && document.getElementById('chatBox')) {
@@ -355,6 +383,8 @@
         if (hdrMeta) {
           hdrMeta.textContent = `${REASONS[c.reason_code] || c.reason_code} · ${STATUSES[c.status] || c.status} · ${LANGS[c.language] || 'Language not known'}${s.next_attempt ? ' · Next: ' + formatSlotDate(s.next_attempt.date, s.next_attempt.slot) : ''}`;
         }
+        const flagWrap = document.getElementById('flagWrap');
+        if (flagWrap && flagWrap.dataset.html !== flagHtml) { flagWrap.dataset.html = flagHtml; flagWrap.innerHTML = flagHtml; wireFlag(); }
         if (msgKey !== lastRenderedMsgKey) {
           const stick = isNearBottom(chatBox);
           chatBox.innerHTML = msgs.map(m =>
@@ -409,10 +439,11 @@
               ? `<button class="btn-primary" id="relBtn" title="Let the bot reply again">Give back to bot</button>`
               : `<button class="btn-warn" id="takeBtn" title="Stop the bot and reply yourself">Take over chat</button>`}
             <button class="btn-secondary" id="remBtn" title="Next follow-up step now: reminder first, then call and move to Needs a person">Next follow-up now</button>
-            <button class="btn-secondary" id="ddBtn" title="Tell a booked customer the delivery is today">Send delivery-day reminder</button>
+            <button class="btn-secondary" id="ddBtn" title="Sends the reminder now, by message or call as the customer chose">Send reminder now</button>
             <button class="btn-secondary" id="vcBtn" title="Rings the customer chat page. No phone number is dialled">📞 Call customer</button>
           </div>
         </div>
+        <div id="flagWrap">${flagHtml}</div>
         <div class="detail-cols">
           <div>
             <div class="mlabel" style="margin-bottom:6px;">Conversation</div>
@@ -439,6 +470,7 @@
         </div>
       `;
 
+      wireFlag();
       const chatBox = document.getElementById('chatBox');
       if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
 
@@ -447,7 +479,7 @@
       const relBtn = document.getElementById('relBtn');
       if (relBtn) relBtn.onclick = async () => { await api(`/api/ops/conversations/${id}/release`, { method:'POST' }); loadDetail(id); loadList(); };
       document.getElementById('remBtn').onclick = async () => { await api(`/api/ops/conversations/${id}/remind`, { method:'POST' }); loadDetail(id); loadMetrics(); };
-      document.getElementById('ddBtn').onclick = async () => { const r = await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); toast(r.sent ? 'Reminder sent.' : 'Not sent: only for booked deliveries, once.'); loadDetail(id); };
+      document.getElementById('ddBtn').onclick = async () => { const r = await api(`/api/ops/conversations/${id}/delivery-day-reminder`, { method:'POST' }); toast(r.sent ? (r.call ? 'Ringing the customer chat page.' : 'Reminder sent.') : r.reason === 'declined' ? 'Not sent: the customer asked for no reminder.' : 'Not sent: only for booked deliveries, once.'); loadDetail(id); };
       document.getElementById('vcBtn').onclick = async () => {
         const r = await api(`/api/ops/conversations/${id}/call`, { method:'POST' });
         const why = { opted_out:'the customer said STOP', closed:'this case is already closed', human_takeover:'you have taken over this chat', already_ringing:'it is already ringing' };

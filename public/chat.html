@@ -34,6 +34,17 @@
   .tools .btn { flex:1 1 30%; }
   .notice { font-size:13px; color:#8a4b00; margin-top:6px; }
   a { color:var(--accent); }
+  .bubble.new { animation:pop .18s ease-out; }
+  @keyframes pop { from { opacity:0; transform:translateY(8px); } }
+  .tick { margin-left:4px; letter-spacing:-3px; padding-right:3px; }
+  .tick.read { color:#1d9bf0; }
+  .bubble.failed { outline:1px solid #c62828; cursor:pointer; }
+  .typing { display:flex; gap:4px; padding:13px 14px; }
+  .typing i { width:7px; height:7px; border-radius:50%; background:#94a3b8; animation:blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay:.2s; }
+  .typing i:nth-child(3) { animation-delay:.4s; }
+  @keyframes blink { 40% { opacity:.25; transform:translateY(-3px); } }
+  @media (prefers-reduced-motion:reduce) { .bubble.new, .typing i { animation:none; } }
   .call { position:fixed; inset:0; z-index:20; display:flex; justify-content:center; background:#14213d; }
   .call-box { width:100%; max-width:480px; display:flex; flex-direction:column; align-items:center; gap:14px; padding:32px 20px 24px; color:#fff; text-align:center; overflow-y:auto; }
   .call-ring { width:92px; height:92px; flex:none; border-radius:50%; background:#f97316; display:flex; align-items:center; justify-content:center; font-size:40px; }
@@ -96,11 +107,95 @@ const $ = (id) => document.getElementById(id);
 const api = (sub = '', opts) => fetch(`/api/chat/${encodeURIComponent(convId)}${sub}?token=${encodeURIComponent(token)}`, opts);
 const post = (sub, body) => api(sub, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
-let t = T.en, lang = 'en', lastKey = '', busy = false;
+let t = T.en, lang = 'en', busy = false;
+const bubbles = new Map(); // key -> element
+const pending = new Map(); // client_id -> { text, sub, status, at }
+let serverMessages = [], serverTyping = false, fastPoll = null;
 
 function note(msg) { $('notice').textContent = msg || ''; $('notice').hidden = !msg; }
 
 function linkify(text) { return esc(text).replace(/https?:\/\/[^\s<]+?(?=[.।]?(\s|$))/g, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`); }
+
+const timeOf = (iso) => new Date(iso).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+const TICKS = { sending:'🕓', sent:'✓', delivered:'✓✓', read:'✓✓' };
+
+function bubble(key, sender, text, at, status) {
+  let el = bubbles.get(key);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = `bubble ${sender === 'customer' ? 'customer' : 'bot'} new`;
+    el.innerHTML = `<span>${linkify(text)}</span><div class="meta">${sender === 'operator' ? esc(t.you) + ' · ' : ''}${esc(timeOf(at))}<span class="tick"></span></div>`;
+    bubbles.set(key, el);
+  }
+  if (sender === 'customer') {
+    const tick = el.querySelector('.tick');
+    tick.textContent = status === 'failed' ? '⚠' : TICKS[status];
+    tick.classList.toggle('read', status === 'read');
+    el.classList.toggle('failed', status === 'failed');
+  }
+  return el;
+}
+
+function render() {
+  const box = $('messages');
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const before = box.childElementCount;
+  let lastReply = -1;
+  serverMessages.forEach((m, i) => { if (m.sender !== 'customer') lastReply = i; });
+  const rows = serverMessages.map((m, i) => {
+    const key = m.client_id || `m${m.id}`;
+    if (m.client_id) pending.delete(m.client_id);
+    return bubble(key, m.sender, m.text, m.created_at, i < lastReply ? 'read' : 'delivered');
+  });
+  for (const [id, p] of pending) rows.push(bubble(id, 'customer', p.text, p.at, p.status));
+  if (serverTyping || [...pending.values()].some((p) => p.status === 'sent')) {
+    let dots = bubbles.get('typing');
+    if (!dots) { dots = document.createElement('div'); dots.className = 'bubble bot typing new'; dots.setAttribute('aria-label', 'typing'); dots.innerHTML = '<i></i><i></i><i></i>'; bubbles.set('typing', dots); }
+    rows.push(dots);
+  }
+  rows.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+  while (box.childElementCount > rows.length) box.lastElementChild.remove();
+  if (stick && box.childElementCount !== before) box.scrollTo({ top: box.scrollHeight, behavior:'smooth' });
+}
+
+// Show the message at once, then follow it: sending, sent, delivered, answered
+async function post_(id) {
+  const p = pending.get(id);
+  p.status = 'sending'; render();
+  try {
+    const res = await post(p.sub, p.sub === '/voice' ? { transcript: p.text, client_id: id, async: true } : { text: p.text, client_id: id, async: true });
+    if (!res.ok) throw new Error();
+    if (pending.has(id)) p.status = 'sent';
+    note(''); render(); watch();
+  } catch { if (pending.has(id)) p.status = 'failed'; note(t.fail); render(); }
+}
+
+function watch() {
+  clearTimeout(fastPoll);
+  let tries = 0;
+  const tick = async () => {
+    await load().catch(() => {});
+    if ((serverTyping || pending.size) && ++tries < 40) fastPoll = setTimeout(tick, 600);
+  };
+  fastPoll = setTimeout(tick, 450);
+}
+
+function send(text, sub = '/messages') {
+  text = text.trim();
+  if (!text) return;
+  const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  pending.set(id, { text, sub, status:'sending', at: new Date().toISOString() });
+  $('choices').dataset.html = ''; $('choices').innerHTML = '';
+  $('messages').scrollTop = $('messages').scrollHeight;
+  post_(id);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+$('messages').addEventListener('click', (e) => {
+  const el = e.target.closest('.failed');
+  if (!el) return;
+  for (const [id] of pending) if (bubbles.get(id) === el) post_(id);
+});
 
 async function load() {
   if (!convId || !token) { $('sub').textContent = 'This chat link is incomplete.'; return; }
@@ -121,38 +216,19 @@ async function load() {
   showLocation(d.location);
   showRinging(d.call);
 
-  const key = d.messages.length ? `${d.messages.length}:${d.messages[d.messages.length - 1].id}` : '';
-  if (key !== lastKey) {
-    lastKey = key;
-    $('messages').innerHTML = d.messages.map((m) => {
-      const time = new Date(m.created_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
-      return `<div class="bubble ${m.sender === 'customer' ? 'customer' : 'bot'}">${linkify(m.text)}<div class="meta">${m.sender === 'operator' ? esc(t.you) + ' · ' : ''}${esc(time)}</div></div>`;
-    }).join('');
-    $('messages').scrollTop = $('messages').scrollHeight;
-  }
-  const html = (d.suggestions || []).map((s) => `<button class="choice" data-text="${esc(s.text)}">${esc(s.label)}</button>`).join('');
+  serverMessages = d.messages;
+  serverTyping = d.typing;
+  render();
+  const html = (d.typing || pending.size ? [] : d.suggestions || []).map((s) => `<button class="choice" data-text="${esc(s.text)}">${esc(s.label)}</button>`).join('');
   if ($('choices').dataset.html !== html) { $('choices').dataset.html = html; $('choices').innerHTML = html; $('messages').scrollTop = $('messages').scrollHeight; }
 }
 
-async function send(text, sub = '/messages') {
-  text = text.trim();
-  if (!text || busy) return false;
-  busy = true; $('sendBtn').disabled = true; note('');
-  $('choices').querySelectorAll('button').forEach((b) => (b.disabled = true));
-  try {
-    const res = await post(sub, sub === '/voice' ? { transcript: text } : { text });
-    if (!res.ok) throw new Error();
-    await load();
-    return true;
-  } catch { note(t.fail); return false; }
-  finally { busy = false; $('sendBtn').disabled = false; $('choices').querySelectorAll('button').forEach((b) => (b.disabled = false)); }
-}
-
-$('form').addEventListener('submit', async (e) => {
+$('form').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('input').value;
   $('input').value = '';
-  if (!(await send(text))) $('input').value = text;
+  send(text);
+  $('input').focus();
 });
 $('choices').addEventListener('click', (e) => { const b = e.target.closest('.choice'); if (b) send(b.dataset.text); });
 
@@ -227,12 +303,13 @@ function spoken(text) {
     .replace(/\(RTO\)/g, '').replace(/\bReply\b/g, 'Say').replace(/likhein/g, 'boliye').replace(/लिखें/g, 'बोलें').replace(/என அனுப்பவும்/g, 'என்று சொல்லவும்');
 }
 
-function speak(text) {
+let source = null;
+function browserSpeak(text, voiceLang) {
   return new Promise((done) => {
     if (!window.speechSynthesis) return done();
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(spoken(text));
-    u.lang = LOCALE[lang];
+    const u = new SpeechSynthesisUtterance(voiceLang ? text : spoken(text));
+    u.lang = LOCALE[voiceLang || lang];
     const voice = speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-') === u.lang);
     if (voice) u.voice = voice;
     // Some browsers never fire onend, so there is a time limit as well.
@@ -242,12 +319,44 @@ function speak(text) {
   });
 }
 
+async function playAudio(base64) {
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  await audio.resume();
+  const buffer = await audio.decodeAudioData(bytes.buffer);
+  if (!onCall) return;
+  await new Promise((done) => {
+    source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audio.destination);
+    source.onended = done;
+    source.start();
+  });
+}
+
+// Gemini voice when available, otherwise the browser's own voice
+async function speak(lines) {
+  let say = null;
+  try {
+    const res = await post('/speech', { message_ids: lines.map((m) => m.id) });
+    if (res.ok) say = await res.json();
+    if (!onCall) return;
+    if (say?.audio && audio) return await playAudio(say.audio);
+  } catch {}
+  if (!onCall) return;
+  await browserSpeak(say?.text || lines.map((m) => m.text).join(' '), say?.lang);
+}
+
+function stopVoice() {
+  if (source) { try { source.stop(); } catch {} source = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
 async function chatData() { return (await api()).json(); }
 
-async function botSays(text) {
-  $('callBot').textContent = text; $('callBot').hidden = false;
+async function botSays(lines) {
+  $('callBot').textContent = lines.map((m) => m.text).join(' '); $('callBot').hidden = false;
   $('callState').textContent = 'Bot is speaking…';
-  await speak(text);
+  await speak(lines);
 }
 
 function listen() {
@@ -272,19 +381,21 @@ function listen() {
 async function reply(text) {
   if (!onCall || busy || !text.trim()) return;
   busy = true;
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  stopVoice();
   $('callYou').textContent = 'You: ' + text; $('callYou').hidden = false;
   $('callState').textContent = 'Please wait…';
   try {
+    const seen = Math.max(0, ...(await chatData()).messages.map((m) => m.id));
     const res = await post('/voice', { transcript: text });
     if (!res.ok) throw new Error();
-    const out = await res.json();
     await load();
     const d = await chatData();
-    const answer = (out.messages || []).map((m) => m.text).join(' ');
+    const answers = d.messages.filter((m) => m.id > seen && m.sender === 'bot');
     if (!onCall) return;
-    if (answer) await botSays(answer);
-    if (['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS'].includes(d.state) || d.human_takeover) return endCall('Call finished');
+    if (answers.length) await botSays(answers);
+    // Keep listening if the bot has just asked about a reminder
+    const asking = (d.suggestions || []).some((s) => s.text === 'message' || s.text === 'मैसेज' || s.text === 'மெசேஜ்');
+    if ((['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS'].includes(d.state) && !asking) || d.human_takeover) return endCall('Call finished');
     listen();
   } catch { $('callState').textContent = 'Could not send. Tap to speak again.'; }
   finally { busy = false; }
@@ -293,7 +404,7 @@ async function reply(text) {
 function endCall(label) {
   onCall = false;
   if (callRec) callRec.abort();
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  stopVoice();
   $('callRing').classList.remove('live');
   $('callState').textContent = label;
   $('callTalk').hidden = true; $('callForm').hidden = true; $('callAnswer').hidden = true;
@@ -341,11 +452,13 @@ $('callAnswer').addEventListener('click', async () => {
   onCall = true;
   $('callAnswer').hidden = true; $('callTalk').hidden = false; $('callForm').hidden = false;
   $('callEnd').textContent = 'End call';
+  $('callState').textContent = 'Connecting…';
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
   const res = await post('/call', { action: 'answer' });
   if (!res.ok) return endCall('Missed call');
   const out = await res.json();
   await load();
-  await botSays(out.text);
+  await botSays([{ id: out.message_id, text: out.text }]);
   listen();
 });
 $('callTalk').addEventListener('click', listen);
@@ -357,7 +470,7 @@ $('callEnd').addEventListener('click', () => {
 });
 
 load();
-setInterval(() => { if (!busy) load().catch(() => {}); }, 3000);
+setInterval(() => load().catch(() => {}), 3000);
 </script>
 </body>
 </html>
