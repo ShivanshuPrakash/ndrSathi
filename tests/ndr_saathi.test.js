@@ -706,3 +706,25 @@ test('abuse after a booking keeps the booking', async () => {
   assert.equal(db.getConversationById(id).status, 'saved_awaiting_delivery');
   db.close();
 });
+
+test('a new full address replaces the refused one, and a bare pincode keeps it', async () => {
+  const db = makeDb(':memory:');
+  const tms = { checkPincode: async (p) => ({ valid: true, serviceable: p === '110059' }) };
+  const orch = createOrchestrator({ db, tmsClient: tms, geminiApiKey: '' });
+  const start = (n) => orch.ingestNdrEvent(makeSampleNdr({ ndr_id: 'NDRAD' + n, awb: 'DLVAD' + n, reason_code: 'ADDRESS_ISSUE' }), 'poll').conversation.conversation_id;
+  const pending = (id) => JSON.parse(db.getConversationById(id).pending_action_json);
+  const run = async (n, ...texts) => { const id = start(n); for (const t of texts) await orch.handleCustomerMessage(id, t); return pending(id); };
+
+  const replaced = await run(1, 'Flat 4, MG Road, Pune 411001', 'Flat 9, Park Street, Delhi 110059, near City Mall');
+  assert.deepEqual([replaced.line1, replaced.city, replaced.landmark, replaced.pincode], ['Flat 9, Park Street', 'Delhi', 'City Mall', '110059']);
+  const kept = await run(2, 'Flat 4, MG Road, Pune 411001', 'sorry it is 110059');
+  assert.deepEqual([kept.line1, kept.city, kept.pincode], ['Flat 4, MG Road', 'Pune', '110059']);
+  const polite = await run(4, 'Flat 4, MG Road, Pune 411001', 'sorry, it is 110059');
+  assert.equal(polite.line1, 'Flat 4, MG Road');
+  const plain = await run(5, 'Flat 4, MG Road, Pune 411001', 'Shanti Kunj, Karol Bagh, 110059');
+  assert.equal(plain.line1, 'Shanti Kunj, Karol Bagh');
+  const street = await run(3, 'Flat 4, Delhi Road, 110059');
+  assert.equal(street.line1, 'Flat 4, Delhi Road');
+  assert.equal(street.city, 'Mumbai');
+  db.close();
+});

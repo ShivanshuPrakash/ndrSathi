@@ -54,6 +54,17 @@ function maskPii(text, ctx = {}) {
   return out;
 }
 
+// A city counts only where a city is written: before a comma, the pincode or the end ("Delhi Road" is a street)
+const CITY = /(?:^|[,\s])(new delhi|delhi|mumbai|pune|bengaluru|bangalore|chennai|hyderabad|kolkata|ahmedabad|surat|jaipur|lucknow|kanpur|nagpur|indore|bhopal|patna|gurugram|gurgaon|noida|ghaziabad|faridabad|chandigarh|coimbatore|kochi|thane|nashik|vadodara|agra|varanasi|meerut|दिल्ली|मुंबई|पुणे|சென்னை)(?=\s*(?:$|[,.।\-]|\d{6}))/i;
+
+// True when the text names a house or street, not only a pincode
+const hasStreet = (line) => {
+  // "sorry, it is" is politeness around a pincode, not an address
+  const rest = String(line || '').replace(/\b(sorry|oh|ok|okay|yes|no|please|pls|sir|madam|bhai|ji|actually|use|this|one|wala|galti|maaf)\b/gi, '');
+  return /\d|flat|house|plot|apt|apartment|sector|cross|nagar|colony|road|lane|street|floor|block|villa|society|gali|marg|घर|फ्लैट|मकान|गली|नगर|रोड|வீடு|நகர்|சாலை|தெரு/i.test(rest)
+    || /\p{L}{3,}[^,]*,\s*[^,]*\p{L}{3,}/u.test(rest);
+};
+
 /**
  * Local deterministic address extractor — never calls an LLM.
  * Extracts { line1, landmark, pincode, city? } from English, Hinglish, Hindi, Tamil text.
@@ -119,12 +130,18 @@ function extractAddressLocally(rawText, defaultCity = '') {
 
   if (!hasAddressHint) return null;
 
+  // A city the customer wrote replaces the one on the order
+  const named = text.match(CITY);
+  const city = named ? named[1].replace(/^\w/, (c) => c.toUpperCase()) : '';
+  if (city) cleaned = cleaned.replace(new RegExp(`[,\\s]*${escapeRegex(named[1])}\\s*$`, 'i'), '').trim();
+
   return {
     line1: cleaned,
     landmark,
     pincode,
-    city: defaultCity || '',
+    city: city || defaultCity || '',
+    namedCity: city,
   };
 }
 
-module.exports = { maskPii, extractAddressLocally, PINCODE_REGEX };
+module.exports = { maskPii, extractAddressLocally, hasStreet, PINCODE_REGEX };

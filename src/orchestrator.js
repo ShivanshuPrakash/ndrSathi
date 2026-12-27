@@ -2,7 +2,7 @@
 
 const logger = require('./logger');
 const { config } = require('./config');
-const { maskPii, extractAddressLocally } = require('./pii');
+const { maskPii, extractAddressLocally, hasStreet } = require('./pii');
 const { checkOutgoingSafety } = require('./safety');
 const { classifyWithGemini } = require('./llm');
 const { parseCustomerTurn, isOutOfScope, isStatusQuestion, isUnsupportedLanguage, parseReminderChoice, refusesDay, isPause, isResume } = require('./nlu');
@@ -486,14 +486,17 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
         : null;
 
     if (effectiveIntent === 'address_update' || bareCorrectedPin) {
-      const addr = bareCorrectedPin
+      const typed = parsed.address || extractAddressLocally(rawText, ndr.address_city || '');
+      // Only a pincode (or a city) typed: keep the street already given. A new street replaces everything.
+      const earlier = pending && ['address_draft', 'address_update'].includes(pending.action) ? pending : null;
+      const addr = earlier && !hasStreet(typed?.line1)
         ? {
-            line1: pending.line1 || ndr.address_line1 || '',
-            landmark: pending.landmark || '',
-            city: pending.city || ndr.address_city || '',
-            pincode: bareCorrectedPin[1],
+            line1: earlier.line1 || ndr.address_line1 || '',
+            landmark: typed?.landmark || earlier.landmark || '',
+            city: typed?.namedCity || earlier.city || ndr.address_city || '',
+            pincode: typed?.pincode || bareCorrectedPin?.[1],
           }
-        : parsed.address || extractAddressLocally(rawText, ndr.address_city || '');
+        : typed;
       if (!addr || !addr.pincode) {
         reply(templates.askAddressAgain({ lang, reason: 'missing_details', pincode: '' }), { action: 'address_missing' });
         return { messages: outgoing, conversation: db.getConversationById(conversationId) };

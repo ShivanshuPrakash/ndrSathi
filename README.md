@@ -233,7 +233,7 @@ Bot lines are spoken with Gemini (`gemini-3.8-flash-lite-tts`) when a key is set
 | Plain HTML, CSS, JavaScript | Fast pages for chat and console |
 | Web Speech API | Voice note and demo call |
 | Gemini API (optional) | Fallback for unclear replies, call voice |
-| `node:test` | 55 tests |
+| `node:test` | 56 tests |
 | Docker, Render | Deployment |
 
 ---
@@ -319,11 +319,30 @@ Open `http://localhost:3000` and `http://localhost:3000/ops`.
 
 ---
 
+## 🧪 Run the tests and the eval
+
+```bash
+npm test          # automated tests, no setup needed
+npm run eval      # accuracy on the 300 sample conversations
+```
+
+The sample conversations belong to the pilot pack and are not included in this public repository. Before `npm run eval`, create a `pilot_pack/` folder in the project root and put `sample_conversations.jsonl` from the pack in it.
+
+## ☁️ Deploy on Render
+
+1. In Render, choose **New → Blueprint** and select this repository (`render.yaml` holds the settings).
+2. Enter `TMS_API_KEY`, `OPS_PASSWORD` and, if wanted, `GEMINI_API_KEY`. Keys go only in Render, never in the repository.
+3. After the deploy, open `/health`, then sign in at `/ops`.
+
+`render.yaml` turns the eval hooks on. A `Dockerfile` is included for other hosts. The free plan has no permanent disk, so chats, history and the `STOP` list in the app are lost on every redeploy.
+
+---
+
 ## ✅ Test results
 
 | Check | Result |
 |---|---|
-| `npm test` | 55 / 55 |
+| `npm test` | 56 / 56 |
 | Sample conversations from the pilot pack | 300 / 300 |
 | Extra hard messages (written by us) | 100 / 100 |
 
