@@ -466,3 +466,11 @@ The harness runs without the AI fallback. `npm run eval` needs the pilot pack's 
 - SQLite is lost when free hosting restarts.
 - "Booked" is not "delivered". Real success needs the courier's delivery events.
 
+
+
+## AI usage log
+
+| Tool | Used for |
+|---|---|
+| ChatGPT | Preparing the README improvement instructions |
+| Claude | Understanding the brief, testing, bug fixes, tests and documentation |
