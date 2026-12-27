@@ -415,6 +415,8 @@ function createApp(overrides = {}) {
             payment_link: ndr ? ndr.tms_payment_link : null,
             next_attempt: ndr && ndr.tms_next_attempt_date ? { date: ndr.tms_next_attempt_date, slot: ndr.tms_next_attempt_slot } : null,
             human_takeover: Boolean(conv.human_takeover),
+            paused: Boolean(conv.paused),
+            stopped: conv.state === 'OPTED_OUT' || Boolean(ndr?.customer_phone && db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)),
             suggestions: suggestionsFor(conv),
             location: conv.location_json ? JSON.parse(conv.location_json) : null,
             call: conv.call_status === 'ringing' && !conv.human_takeover ? { status: 'ringing', started_at: conv.call_started_at } : null,
@@ -499,7 +501,7 @@ function createApp(overrides = {}) {
           }[conv.language || 'en'];
           db.addMessage(convId, 'customer', note[0]);
           const stopped = conv.state === 'OPTED_OUT' || (ndr?.customer_phone && db.isOptedOut(ndr.customer_phone, conv.eval_tms_key));
-          if (!conv.human_takeover && !stopped) db.addMessage(convId, 'bot', note[1]);
+          if (!conv.human_takeover && !conv.paused && !stopped) db.addMessage(convId, 'bot', note[1]);
           return sendJson(res, 200, { ok: true, location: loc });
         }
 

@@ -96,10 +96,10 @@
 </div>
 <script>
 const T = {
-  en: { send:'Send', type:'Type your message', voice:'🎤 Speak', stopRec:'⏹ Stop recording', loc:'📍 Send my location', stop:'Stop messages', heard:'I heard:', again:'Record again', cancel:'Cancel', locGot:'Location received', map:'See on map', remove:'Remove', noVoice:'Voice is not supported in this browser. Please type.', noLoc:'Location is off. Please type your address with a nearby landmark.', fail:'Not sent. Please try again.', listening:'Listening…', team:'Our team is replying', confirmStop:'Stop all delivery messages?', yesStop:'Yes, stop', cod:'Cash to pay', next:'Next delivery', you:'Team' },
-  hinglish: { send:'Bhejein', type:'Apna message likhein', voice:'🎤 Bolein', stopRec:'⏹ Recording rokein', loc:'📍 Meri location bhejein', stop:'Messages band karein', heard:'Maine suna:', again:'Dobara bolein', cancel:'Cancel', locGot:'Location mil gayi', map:'Map par dekhein', remove:'Hatayein', noVoice:'Is browser mein voice nahi chalti. Kripya likhein.', noLoc:'Location band hai. Address aur paas ka landmark likhein.', fail:'Nahi gaya. Dobara try karein.', listening:'Sun raha hoon…', team:'Hamari team jawab de rahi hai', confirmStop:'Saare delivery messages band karein?', yesStop:'Haan, band karein', cod:'Cash dena hai', next:'Agli delivery', you:'Team' },
-  hi: { send:'भेजें', type:'अपना संदेश लिखें', voice:'🎤 बोलें', stopRec:'⏹ रिकॉर्डिंग रोकें', loc:'📍 मेरी लोकेशन भेजें', stop:'संदेश बंद करें', heard:'मैंने सुना:', again:'दोबारा बोलें', cancel:'रद्द करें', locGot:'लोकेशन मिल गई', map:'मैप पर देखें', remove:'हटाएँ', noVoice:'इस ब्राउज़र में आवाज़ नहीं चलती। कृपया लिखें।', noLoc:'लोकेशन बंद है। पता और पास का लैंडमार्क लिखें।', fail:'नहीं भेजा गया। फिर कोशिश करें।', listening:'सुन रहा हूँ…', team:'हमारी टीम जवाब दे रही है', confirmStop:'सभी डिलीवरी संदेश बंद करें?', yesStop:'हाँ, बंद करें', cod:'नकद देना है', next:'अगली डिलीवरी', you:'टीम' },
-  ta: { send:'அனுப்பு', type:'உங்கள் செய்தியை எழுதவும்', voice:'🎤 பேசவும்', stopRec:'⏹ பதிவை நிறுத்து', loc:'📍 என் இருப்பிடத்தை அனுப்பு', stop:'செய்திகளை நிறுத்து', heard:'நான் கேட்டது:', again:'மீண்டும் பேசவும்', cancel:'ரத்து', locGot:'இருப்பிடம் கிடைத்தது', map:'வரைபடத்தில் பார்', remove:'நீக்கு', noVoice:'இந்த உலாவியில் குரல் வேலை செய்யாது. தட்டச்சு செய்யவும்.', noLoc:'இருப்பிடம் முடக்கப்பட்டுள்ளது. முகவரியையும் அடையாளத்தையும் எழுதவும்.', fail:'அனுப்பப்படவில்லை. மீண்டும் முயற்சிக்கவும்.', listening:'கேட்கிறேன்…', team:'எங்கள் குழு பதிலளிக்கிறது', confirmStop:'அனைத்து டெலிவரி செய்திகளையும் நிறுத்தவா?', yesStop:'ஆம், நிறுத்து', cod:'செலுத்த வேண்டியது', next:'அடுத்த டெலிவரி', you:'குழு' },
+  en: { stopped:'Messages are stopped.', send:'Send', type:'Type your message', voice:'🎤 Speak', stopRec:'⏹ Stop recording', loc:'📍 Send my location', stop:'Stop messages', heard:'I heard:', again:'Record again', cancel:'Cancel', locGot:'Location received', map:'See on map', remove:'Remove', noVoice:'Voice is not supported in this browser. Please type.', noLoc:'Location is off. Please type your address with a nearby landmark.', fail:'Not sent. Please try again.', listening:'Listening…', team:'Our team is replying', confirmStop:'Stop all delivery messages?', yesStop:'Yes, stop', cod:'Cash to pay', next:'Next delivery', you:'Team' },
+  hinglish: { stopped:'Messages band hain.', send:'Bhejein', type:'Apna message likhein', voice:'🎤 Bolein', stopRec:'⏹ Recording rokein', loc:'📍 Meri location bhejein', stop:'Messages band karein', heard:'Maine suna:', again:'Dobara bolein', cancel:'Cancel', locGot:'Location mil gayi', map:'Map par dekhein', remove:'Hatayein', noVoice:'Is browser mein voice nahi chalti. Kripya likhein.', noLoc:'Location band hai. Address aur paas ka landmark likhein.', fail:'Nahi gaya. Dobara try karein.', listening:'Sun raha hoon…', team:'Hamari team jawab de rahi hai', confirmStop:'Saare delivery messages band karein?', yesStop:'Haan, band karein', cod:'Cash dena hai', next:'Agli delivery', you:'Team' },
+  hi: { stopped:'संदेश बंद हैं।', send:'भेजें', type:'अपना संदेश लिखें', voice:'🎤 बोलें', stopRec:'⏹ रिकॉर्डिंग रोकें', loc:'📍 मेरी लोकेशन भेजें', stop:'संदेश बंद करें', heard:'मैंने सुना:', again:'दोबारा बोलें', cancel:'रद्द करें', locGot:'लोकेशन मिल गई', map:'मैप पर देखें', remove:'हटाएँ', noVoice:'इस ब्राउज़र में आवाज़ नहीं चलती। कृपया लिखें।', noLoc:'लोकेशन बंद है। पता और पास का लैंडमार्क लिखें।', fail:'नहीं भेजा गया। फिर कोशिश करें।', listening:'सुन रहा हूँ…', team:'हमारी टीम जवाब दे रही है', confirmStop:'सभी डिलीवरी संदेश बंद करें?', yesStop:'हाँ, बंद करें', cod:'नकद देना है', next:'अगली डिलीवरी', you:'टीम' },
+  ta: { stopped:'செய்திகள் நிறுத்தப்பட்டுள்ளன.', send:'அனுப்பு', type:'உங்கள் செய்தியை எழுதவும்', voice:'🎤 பேசவும்', stopRec:'⏹ பதிவை நிறுத்து', loc:'📍 என் இருப்பிடத்தை அனுப்பு', stop:'செய்திகளை நிறுத்து', heard:'நான் கேட்டது:', again:'மீண்டும் பேசவும்', cancel:'ரத்து', locGot:'இருப்பிடம் கிடைத்தது', map:'வரைபடத்தில் பார்', remove:'நீக்கு', noVoice:'இந்த உலாவியில் குரல் வேலை செய்யாது. தட்டச்சு செய்யவும்.', noLoc:'இருப்பிடம் முடக்கப்பட்டுள்ளது. முகவரியையும் அடையாளத்தையும் எழுதவும்.', fail:'அனுப்பப்படவில்லை. மீண்டும் முயற்சிக்கவும்.', listening:'கேட்கிறேன்…', team:'எங்கள் குழு பதிலளிக்கிறது', confirmStop:'அனைத்து டெலிவரி செய்திகளையும் நிறுத்தவா?', yesStop:'ஆம், நிறுத்து', cod:'செலுத்த வேண்டியது', next:'அடுத்த டெலிவரி', you:'குழு' },
 };
 const convId = decodeURIComponent(location.pathname.split('/').pop() || '');
 const token = new URLSearchParams(location.search).get('token') || '';
@@ -210,7 +210,9 @@ async function load() {
   $('input').placeholder = t.type; $('sendBtn').textContent = t.send; $('stopBtn').textContent = t.stop;
   if (!recording) $('voiceBtn').textContent = t.voice;
   $('locBtn').textContent = t.loc;
-  const optedOut = d.state === 'OPTED_OUT';
+  const optedOut = d.stopped;
+  for (const id of ['input', 'sendBtn', 'voiceBtn']) $(id).disabled = optedOut;
+  if (optedOut) note(t.stopped);
   $('locBtn').hidden = d.reason_code !== 'ADDRESS_ISSUE' || optedOut || Boolean(d.location);
   $('stopBtn').hidden = optedOut;
   showLocation(d.location);
@@ -395,7 +397,7 @@ async function reply(text) {
     if (answers.length) await botSays(answers);
     // Keep listening if the bot has just asked about a reminder
     const asking = (d.suggestions || []).some((s) => s.text === 'message' || s.text === 'मैसेज' || s.text === 'மெசேஜ்');
-    if ((['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS'].includes(d.state) && !asking) || d.human_takeover) return endCall('Call finished');
+    if ((['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE', 'HANDOFF_OPS'].includes(d.state) && !asking) || d.paused || d.stopped || d.human_takeover) return endCall('Call finished');
     listen();
   } catch { $('callState').textContent = 'Could not send. Tap to speak again.'; }
   finally { busy = false; }

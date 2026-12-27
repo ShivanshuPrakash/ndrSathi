@@ -11,7 +11,7 @@ function langOrDefault(lang) {
 
 function alreadyDone({ lang }) {
   return {
-    en: 'You are all set. Send a new day and time if you need a change, or STOP to opt out.',
+    en: 'You are all set. Send a new day and time if you need a change. PAUSE pauses the bot, STOP ends all messages.',
     hi: 'आपका काम हो गया है। बदलाव चाहिए तो नया दिन और समय भेजें, या STOP लिखें।',
     hinglish: 'Aapka kaam ho gaya hai. Change chahiye to naya din aur time bhejein, ya STOP likhein.',
     ta: 'உங்கள் பதிவு முடிந்தது. மாற்றம் வேண்டுமெனில் புதிய நாள் மற்றும் நேரத்தை அனுப்பவும், அல்லது STOP என அனுப்பவும்.',
@@ -37,21 +37,21 @@ function deliveryStatus({ lang, date, slot }) {
   }[l];
 }
 
-function optInPrompt({ lang }) {
+function paused({ lang }) {
   return {
-    en: 'You have stopped messages from us. To start again, type CONFIRM.',
-    hi: 'आपने हमारे संदेश बंद कर दिए हैं। दोबारा शुरू करने के लिए CONFIRM लिखें।',
-    hinglish: 'Aapne hamare messages band kar diye hain. Dobara shuru karne ke liye CONFIRM likhein.',
-    ta: 'எங்கள் செய்திகளை நிறுத்தியுள்ளீர்கள். மீண்டும் தொடங்க CONFIRM என அனுப்பவும்.',
+    en: 'Bot is paused. Type PLAY to continue.',
+    hi: 'बॉट रुका हुआ है। आगे बढ़ने के लिए PLAY लिखें।',
+    hinglish: 'Bot paused hai. Aage badhne ke liye PLAY likhein.',
+    ta: 'பாட் இடைநிறுத்தப்பட்டுள்ளது. தொடர PLAY என அனுப்பவும்.',
   }[langOrDefault(lang)];
 }
 
-function optedBackIn({ lang }) {
+function resumed({ lang }) {
   return {
-    en: 'Messages are on again. How can I help you? For example, send a new delivery day and time.',
-    hi: 'संदेश फिर शुरू हो गए हैं। मैं कैसे मदद करूँ? जैसे, डिलीवरी का नया दिन और समय भेजें।',
-    hinglish: 'Messages phir shuru ho gaye hain. Main kaise madad karoon? Jaise, delivery ka naya din aur time bhejein.',
-    ta: 'செய்திகள் மீண்டும் தொடங்கின. எப்படி உதவலாம்? உதாரணம், புதிய டெலிவரி நாள் மற்றும் நேரத்தை அனுப்பவும்.',
+    en: 'I am back. What would you like to change? For example, send a new delivery day and time.',
+    hi: 'मैं वापस हूँ। आप क्या बदलना चाहते हैं? जैसे, डिलीवरी का नया दिन और समय भेजें।',
+    hinglish: 'Main wapas aa gaya. Aap kya change karna chahte hain? Jaise, delivery ka naya din aur time bhejein.',
+    ta: 'மீண்டும் வந்துவிட்டேன். எதை மாற்ற வேண்டும்? உதாரணம், புதிய டெலிவரி நாள் மற்றும் நேரத்தை அனுப்பவும்.',
   }[langOrDefault(lang)];
 }
 
@@ -352,7 +352,7 @@ function handoffToOps({ lang }) {
 function reminderMessage({ lang, brand }) {
   const l = langOrDefault(lang);
   return {
-    en: `Friendly reminder about your ${brand} order. Please reply to reschedule delivery, update your address, or let us know if you'd like to cancel. Reply STOP to opt out.`,
+    en: `Friendly reminder about your ${brand} order. Please reply to reschedule delivery, update your address, or let us know if you'd like to cancel. Reply PAUSE to pause the bot, or STOP to end all messages.`,
     hi: `आपके ${brand} ऑर्डर के लिए एक छोटा रिमाइंडर। कृपया दोबारा डिलीवरी, पता सुधार, या ऑर्डर रद्द करने के लिए जवाब दें। रोकने के लिए STOP लिखें।`,
     hinglish: `Aapke ${brand} order ke liye ek reminder. Kripya re-attempt, address update ya cancel karne ke liye reply karein. Rokne ke liye STOP likhein.`,
     ta: `உங்கள் ${brand} ஆர்டருக்கான நினைவூட்டல். டெலிவரி நேரம் மாற்ற, முகவரி புதுப்பிக்க அல்லது ரத்து செய்ய பதில் அனுப்பவும். நிறுத்த STOP என அனுப்பவும்.`,
@@ -555,8 +555,8 @@ module.exports = {
   OPS_CONTACT,
   openingMessage,
   alreadyDone,
-  optInPrompt,
-  optedBackIn,
+  paused,
+  resumed,
   deliveryStatus,
   askNewChoice,
   confirmReattempt,

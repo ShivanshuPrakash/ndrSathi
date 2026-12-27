@@ -5,7 +5,7 @@ const { config } = require('./config');
 const { maskPii, extractAddressLocally } = require('./pii');
 const { checkOutgoingSafety } = require('./safety');
 const { classifyWithGemini } = require('./llm');
-const { parseCustomerTurn, isOutOfScope, isStatusQuestion, isUnsupportedLanguage, parseReminderChoice, refusesDay } = require('./nlu');
+const { parseCustomerTurn, isOutOfScope, isStatusQuestion, isUnsupportedLanguage, parseReminderChoice, refusesDay, isPause, isResume } = require('./nlu');
 const {
   toIstParts,
   addDaysIst,
@@ -191,21 +191,22 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
       return { messages: [], takeover: true, conversation: db.getConversationById(conversationId) };
     }
 
-    // If customer already opted out, send nothing more
+    // STOP is final: nothing more is sent, whatever the customer writes
     if (conv.state === 'OPTED_OUT' || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) {
-      // The test API stays silent after STOP. On the chat page the customer may choose to start again.
-      if (conv.eval_mode || parseCustomerTurn(rawText, { currentLang: conv.language || 'en' }).intent === 'opt_out') {
-        return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
-      }
+      return { messages: [], optedOut: true, conversation: db.getConversationById(conversationId) };
+    }
+
+    // PAUSE: the bot waits until the customer writes PLAY. STOP still works while paused.
+    const pausing = !conv.paused && isPause(rawText);
+    if (pausing || (conv.paused && parseCustomerTurn(rawText, { currentLang: conv.language || 'en' }).intent !== 'opt_out')) {
       const lang = conv.language || 'en';
-      const confirmed = /^\s*(confirm|कन्फर्म|உறுதி)[\s.!।]*$/i.test(String(rawText || ''));
-      if (confirmed) {
-        db.removeOptOut(ndr.customer_phone, conv.eval_tms_key);
-        db.updateConversation(conversationId, { state: 'OPEN', status: 'active', outcome: null, pending_action_json: null, resolved_at: null, unclear_count: 0 });
-        db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: 'OPTED_BACK_IN', detail: 'Customer typed CONFIRM to start messages again', sentToCourier: false });
+      const resuming = !pausing && isResume(rawText);
+      if (pausing || resuming) {
+        db.updateConversation(conversationId, { paused: resuming ? 0 : 1, ...(conv.call_status === 'ringing' ? { call_status: 'cancelled' } : {}) });
+        db.addTimeline({ ndrId: ndr.ndr_id, awb: ndr.awb, conversationId, eventType: resuming ? 'BOT_RESUMED' : 'BOT_PAUSED', detail: resuming ? 'Customer typed PLAY' : 'Customer paused the bot', sentToCourier: false });
       }
-      const sent = safeBotSend(conv, confirmed ? templates.optedBackIn({ lang }) : templates.optInPrompt({ lang }), { action: confirmed ? 'opt_in' : 'opt_in_prompt' });
-      return { messages: [sent], optedOut: !confirmed, conversation: db.getConversationById(conversationId) };
+      const sent = safeBotSend(conv, resuming ? templates.resumed({ lang }) : templates.paused({ lang }), { action: resuming ? 'resume' : 'pause' });
+      return { messages: [sent], conversation: db.getConversationById(conversationId) };
     }
 
     // A typed reply while the phone is ringing stops the ringing
@@ -889,7 +890,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
    */
   function processNoReplyReminder(conversationId, opts = {}) {
     const conv = db.getConversationById(conversationId);
-    if (!conv || conv.human_takeover || conv.status !== 'active') return { skipped: true };
+    if (!conv || conv.human_takeover || conv.paused || conv.status !== 'active') return { skipped: true };
     const ndr = db.getNdrById(conv.ndr_id);
     if (!ndr || db.isOptedOut(ndr.customer_phone)) return { skipped: true, reason: 'opted_out' };
 
@@ -961,6 +962,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
     const ndr = db.getNdrById(conv.ndr_id);
     if (!ndr || db.isOptedOut(ndr.customer_phone, conv.eval_tms_key)) return { skipped: true, reason: 'opted_out' };
     if (conv.human_takeover) return { skipped: true, reason: 'human_takeover' };
+    if (conv.paused) return { skipped: true, reason: 'paused' };
     const closed = purpose === 'reminder' ? ['OPTED_OUT', 'CLOSED_ABUSE'] : ['RESOLVED', 'OPTED_OUT', 'CLOSED_ABUSE'];
     if (closed.includes(conv.state)) return { skipped: true, reason: 'closed' };
     if (conv.call_status === 'ringing') return { skipped: true, reason: 'already_ringing' };
@@ -1019,7 +1021,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
   // The reminder the customer chose: a call or a message
   function deliverReminder(conversationId, opts = {}) {
     const conv = db.getConversationById(conversationId);
-    if (!conv || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) return { skipped: true };
+    if (!conv || conv.paused || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) return { skipped: true };
     if (conv.reminder_offer === 'no') return { skipped: true, reason: 'declined' };
     const confirmed = JSON.parse(conv.confirmed_action_json || '{}');
     if (confirmed.date && confirmed.date < toIstParts(opts.now || nowFn()).dateStr) return { skipped: true, reason: 'past' };
@@ -1037,7 +1039,7 @@ function createOrchestrator({ db, tmsClient, geminiApiKey = config.geminiApiKey,
    */
   function sendDeliveryDayReminder(conversationId, opts = {}) {
     const conv = db.getConversationById(conversationId);
-    if (!conv || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) {
+    if (!conv || conv.paused || conv.status !== 'saved_awaiting_delivery' || conv.delivery_day_reminder_sent) {
       return { skipped: true };
     }
     const ndr = db.getNdrById(conv.ndr_id);

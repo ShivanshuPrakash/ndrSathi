@@ -167,7 +167,7 @@ function makeDb(dbPath) {
   `);
 
   // Columns added after the first release, so an existing database keeps working.
-  for (const column of ['call_status TEXT', 'call_started_at TEXT', 'call_purpose TEXT', 'attention_message TEXT', 'reminder_offer TEXT', 'reminder_due_at TEXT', 'ticket_no INTEGER', 'flagged_at TEXT', 'ticket_closed_at TEXT']) {
+  for (const column of ['paused INTEGER DEFAULT 0', 'call_status TEXT', 'call_started_at TEXT', 'call_purpose TEXT', 'attention_message TEXT', 'reminder_offer TEXT', 'reminder_due_at TEXT', 'ticket_no INTEGER', 'flagged_at TEXT', 'ticket_closed_at TEXT']) {
     try { db.exec(`ALTER TABLE conversations ADD COLUMN ${column}`); } catch {}
   }
 
@@ -294,12 +294,6 @@ function makeDb(dbPath) {
       INSERT OR IGNORE INTO opt_outs (phone, awb, source_ndr_id, reason, created_at)
       VALUES (?, ?, ?, ?, ?)
     `).run(normalized, awb || null, sourceNdrId || null, reason, nowIso());
-  }
-
-  // Only used when the customer types CONFIRM to start messages again
-  function removeOptOut(phone, scope = null) {
-    const normalized = optOutId(phone, scope);
-    if (normalized) db.prepare('DELETE FROM opt_outs WHERE phone = ?').run(normalized);
   }
 
   function normalizePhone(phone) {
@@ -574,7 +568,6 @@ function makeDb(dbPath) {
     updateShipmentSnapshot,
     isOptedOut,
     recordOptOut,
-    removeOptOut,
     getOrCreateBrandSettings,
     saveBrandSettings,
     createIdempotencyKey,

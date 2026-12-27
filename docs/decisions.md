@@ -34,3 +34,7 @@ When investigating a wrong reschedule in the **Wrong Reschedules** tab of the Op
    - Fix the affected shipment (ops takeover or updated re-attempt),
    - Confirm no duplicate booking exists on the courier run (`GET /v1/shipments/{awb}`),
    - Add the anonymized utterance to `scripts/eval_harness.js` as a regression test before deploying the fix.
+
+## STOP and PAUSE
+- `STOP` ends all messages and calls for the phone number, including future orders. There is no opt-back-in from the chat.
+- `PAUSE` is a break for that order's chat: no reminders or calls, and the bot waits until the customer types `PLAY`.

@@ -30,6 +30,11 @@ function isOptOut(text) {
   return false;
 }
 
+// PAUSE is a break, not a STOP: only the exact words count
+const clean = (text) => String(text || '').trim().toLowerCase().replace(/[!.,।\s]+/g, ' ').trim();
+const isPause = (text) => /^(please )?(pause|pause (the )?(bot|chat|messages)|bot pause( karo)?|pause karo|पॉज़|पॉज|பாஸ்)( please)?$/.test(clean(text));
+const isResume = (text) => /^(please )?(play|resume|continue|start|play karo|शुरू करो|தொடங்கு)( please)?$/.test(clean(text));
+
 function isAbuse(text) {
   const lower = String(text || '').toLowerCase();
   if (/\b(lodu|lode|lawde|laude|lauda|chutiya|chutiye|bhosdi\w*|bsdk|madarchod|behenchod|gandu|harami)\b/i.test(lower) || /(चूतिया|मादरचोद|भोसड़ी|गांडू|हरामी)/.test(text)) {
@@ -441,6 +446,8 @@ module.exports = {
   parseCustomerTurn,
   parseTimePreferences,
   isOptOut,
+  isPause,
+  isResume,
   isAbuse,
   isDiscountOrPromiseDemand,
   isOffTopic,
